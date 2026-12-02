@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Your order</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="cust" style="padding-bottom:2rem">
+    <header class="cust-header">
+      <h1 id="restaurant">Your order</h1>
+      <span class="table-pill hidden" id="table-pill"></span>
+    </header>
+
+    <div id="content"><p class="muted" style="padding:1rem">Loading…</p></div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script>
+  (async () => {
+    const publicId = decodeURIComponent(location.pathname.split('/').pop());
+    const $ = (id) => document.getElementById(id);
+    const STEPS = [
+      ['new', 'Received', 'The kitchen has your order'],
+      ['preparing', 'Cooking', 'Your food is being prepared'],
+      ['ready', 'Ready', 'Your food is on its way!'],
+      ['served', 'Served', 'Selamat makan! Enjoy your meal'],
+    ];
+
+    await App.loadConfig();
+    $('restaurant').textContent = App.config.restaurantName;
+
+    let order;
+    try {
+      order = await App.api(`/api/orders/${encodeURIComponent(publicId)}`);
+    } catch {
+      $('content').innerHTML = `<div class="empty-state"><div class="big">🔎</div><h2>Order not found</h2></div>`;
+      return;
+    }
+
+    $('table-pill').textContent = order.table_name;
+    $('table-pill').classList.remove('hidden');
+    const lastTable = App.store.get('lastTable', null);
+    const myOrders = lastTable ? App.store.get(`orders:${lastTable}`, []) : [];
+
+    function render() {
+      const idx = STEPS.findIndex(([s]) => s === order.status);
+      const cancelled = order.status === 'cancelled';
+      const placed = new Date(order.created_at.replace(' ', 'T') + 'Z');
+
+      $('content').innerHTML = `
+        <div class="status-card">
+          <div class="muted" style="font-size:.85rem;text-align:center">
+            Order #${App.esc(order.public_id.slice(0, 6).toUpperCase())} · ${placed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </div>
+          ${cancelled
+            ? `<div class="status-text" style="color:var(--danger)">This order was cancelled</div>
+               <p class="muted" style="text-align:center">Please ask a staff member if this is unexpected.</p>`
+            : `<div class="steps">${STEPS.map(([s, label], i) => `
+                 <div class="step ${i < idx ? 'done' : i === idx ? 'current' : ''}">
+                   <div class="dot">${i < idx ? '✓' : i + 1}</div>${label}</div>`).join('')}
+               </div>
+               <div class="status-text">${STEPS[idx]?.[2] || ''}</div>`}
+        </div>
+
+        <div class="status-card">
+          <h2 style="font-size:1rem;margin-bottom:.5rem">Items</h2>
+          ${order.items.map((i) => `
+            <div class="line-row">
+              <div><b>${i.qty}×</b> ${App.esc(i.name)}
+                ${i.note ? `<div class="line-note">“${App.esc(i.note)}”</div>` : ''}</div>
+              <div>${App.money(i.price * i.qty)}</div>
+            </div>`).join('')}
+          ${order.note ? `<p class="line-note" style="margin-top:.75rem">Note: ${App.esc(order.note)}</p>` : ''}
+          <div class="total-row" style="margin-bottom:0"><span>Total</span><span>${App.money(order.total)}</span></div>
+        </div>
+
+        <div style="padding:0 1rem;display:grid;gap:.6rem">
+          ${lastTable ? `<a class="btn primary block" href="/t/${encodeURIComponent(lastTable)}">Order more</a>` : ''}
+          ${myOrders.length > 1 ? `<details class="status-card" style="margin:0"><summary style="cursor:pointer;font-weight:600">All my orders at this table (${myOrders.length})</summary>
+            <div style="margin-top:.5rem">${myOrders.slice().reverse().map((id) =>
+              `<div class="line-row"><a href="/order/${encodeURIComponent(id)}">Order #${App.esc(id.slice(0, 6).toUpperCase())}</a>${id === publicId ? '<span class="muted">viewing</span>' : ''}</div>`).join('')}</div>
+          </details>` : ''}
+        </div>`;
+    }
+
+    render();
+
+    // Live status updates from the kitchen.
+    const events = new EventSource(`/api/orders/${encodeURIComponent(publicId)}/stream`);
+    events.addEventListener('status', (e) => {
+      const { status } = JSON.parse(e.data);
+      if (status !== order.status) {
+        order.status = status;
+        render();
+        if (status === 'ready' && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      }
+    });
+  })();
+  </script>
+</body>
+</html>

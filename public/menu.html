@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Menu</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="cust">
+    <header class="cust-header">
+      <h1 id="restaurant">Menu</h1>
+      <span class="table-pill hidden" id="table-pill"></span>
+      <a href="#" id="my-orders" class="hidden" style="float:right;margin-top:.4rem;font-weight:600;font-size:.9rem"></a>
+    </header>
+    <nav class="cat-nav hidden" id="cat-nav"></nav>
+    <main id="menu"><p class="muted" style="padding:1rem">Loading menu…</p></main>
+  </div>
+
+  <div class="cart-bar hidden" id="cart-bar">
+    <button class="btn primary block" id="open-cart">
+      <span id="cart-count"></span><span id="cart-total"></span>
+    </button>
+  </div>
+
+  <div class="sheet-backdrop hidden" id="backdrop"></div>
+  <section class="sheet hidden" id="sheet" role="dialog" aria-label="Your order">
+    <div class="sheet-head">
+      <h2>Your order</h2>
+      <button class="btn small" id="close-cart">Close</button>
+    </div>
+    <div id="cart-lines"></div>
+    <label for="order-note">Note for the kitchen (optional)</label>
+    <textarea class="input" id="order-note" rows="2" maxlength="300" placeholder="e.g. no chili, extra cuko"></textarea>
+    <div class="total-row"><span>Total</span><span id="sheet-total"></span></div>
+    <button class="btn primary block" id="place-order">Place order</button>
+    <p class="muted" style="font-size:.8rem;text-align:center;margin:.75rem 0 0">Pay at the counter or to staff when you're done.</p>
+  </section>
+
+  <script src="/js/common.js"></script>
+  <script>
+  (async () => {
+    const tableToken = decodeURIComponent(location.pathname.split('/').pop());
+    const cartKey = `cart:${tableToken}`;
+    const ordersKey = `orders:${tableToken}`;
+    let menu = [];
+    let itemsById = new Map();
+    let cart = App.store.get(cartKey, {}); // { itemId: { qty, note } }
+
+    const $ = (id) => document.getElementById(id);
+    await App.loadConfig();
+    $('restaurant').textContent = App.config.restaurantName;
+    document.title = `Menu · ${App.config.restaurantName}`;
+
+    // 1. Check the table from the QR code is real.
+    try {
+      const table = await App.api(`/api/table/${encodeURIComponent(tableToken)}`);
+      $('table-pill').textContent = table.name;
+      $('table-pill').classList.remove('hidden');
+    } catch (e) {
+      $('menu').innerHTML = `<div class="empty-state"><div class="big">🤔</div>
+        <h2>We couldn't find this table</h2><p class="muted">${App.esc(e.message)}</p></div>`;
+      return;
+    }
+
+    // Link to orders already placed from this phone at this table.
+    const myOrders = App.store.get(ordersKey, []);
+    if (myOrders.length) {
+      $('my-orders').textContent = `My orders (${myOrders.length})`;
+      $('my-orders').href = `/order/${myOrders[myOrders.length - 1]}`;
+      $('my-orders').classList.remove('hidden');
+    }
+
+    // 2. Load and draw the menu.
+    async function loadMenu() {
+      menu = await App.api('/api/menu');
+      itemsById = new Map(menu.flatMap((c) => c.items).map((i) => [String(i.id), i]));
+      // Drop anything from a saved cart that's no longer on the menu.
+      for (const id of Object.keys(cart)) if (!itemsById.has(id)) delete cart[id];
+      renderMenu();
+      renderCart();
+    }
+
+    function stepperHtml(id) {
+      const qty = cart[id]?.qty || 0;
+      if (!qty) return `<div class="stepper"><button class="add" data-act="inc" data-id="${id}" aria-label="Add">+</button></div>`;
+      return `<div class="stepper">
+        <button data-act="dec" data-id="${id}" aria-label="Remove one">−</button>
+        <span class="qty">${qty}</span>
+        <button class="add" data-act="inc" data-id="${id}" aria-label="Add one">+</button></div>`;
+    }
+
+    function renderMenu() {
+      if (!menu.length) {
+        $('menu').innerHTML = `<div class="empty-state"><div class="big">🍽️</div><h2>The menu is empty right now</h2></div>`;
+        return;
+      }
+      $('cat-nav').innerHTML = menu.map((c, i) =>
+        `<a href="#cat-${c.id}" class="${i === 0 ? 'active' : ''}">${App.esc(c.name)}</a>`).join('');
+      $('cat-nav').classList.remove('hidden');
+      $('menu').innerHTML = menu.map((c) => `
+        <section class="cat-section" id="cat-${c.id}">
+          <h2>${App.esc(c.name)}</h2>
+          ${c.items.map((i) => `
+            <article class="item">
+              ${i.image_url ? `<img src="${App.esc(i.image_url)}" alt="" loading="lazy">` : ''}
+              <div class="item-body">
+                <div class="item-name">${App.esc(i.name)}</div>
+                ${i.description ? `<div class="item-desc">${App.esc(i.description)}</div>` : ''}
+                <div class="item-foot">
+                  <span class="price">${App.money(i.price)}</span>
+                  <span data-stepper="${i.id}">${stepperHtml(String(i.id))}</span>
+                </div>
+              </div>
+            </article>`).join('')}
+        </section>`).join('');
+      watchCategories();
+    }
+
+    // Highlight the category chip for whichever section is on screen.
+    function watchCategories() {
+      const links = [...$('cat-nav').querySelectorAll('a')];
+      const obs = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          links.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#${e.target.id}`));
+          links.find((a) => a.classList.contains('active'))?.scrollIntoView({ inline: 'center', block: 'nearest' });
+        }
+      }, { rootMargin: '-60px 0px -70% 0px' });
+      document.querySelectorAll('.cat-section').forEach((s) => obs.observe(s));
+    }
+
+    function changeQty(id, delta) {
+      const qty = Math.max(0, Math.min(50, (cart[id]?.qty || 0) + delta));
+      if (qty === 0) delete cart[id];
+      else cart[id] = { qty, note: cart[id]?.note || '' };
+      App.store.set(cartKey, cart);
+      const slot = document.querySelector(`[data-stepper="${id}"]`);
+      if (slot) slot.innerHTML = stepperHtml(id);
+      renderCart();
+    }
+
+    function cartTotals() {
+      let count = 0, total = 0;
+      for (const [id, line] of Object.entries(cart)) {
+        const item = itemsById.get(id);
+        if (!item) continue;
+        count += line.qty;
+        total += line.qty * item.price;
+      }
+      return { count, total };
+    }
+
+    function renderCart() {
+      const { count, total } = cartTotals();
+      $('cart-bar').classList.toggle('hidden', count === 0);
+      $('cart-count').textContent = `View order · ${count} item${count === 1 ? '' : 's'}`;
+      $('cart-total').textContent = App.money(total);
+      $('sheet-total').textContent = App.money(total);
+      if (count === 0) closeSheet();
+      $('cart-lines').innerHTML = Object.entries(cart).map(([id, line]) => {
+        const item = itemsById.get(id);
+        if (!item) return '';
+        return `<div class="cart-line">
+          <div class="cart-line-top">
+            <div><div class="item-name">${App.esc(item.name)}</div>
+              <div class="muted" style="font-size:.85rem">${App.money(item.price * line.qty)}</div></div>
+            ${stepperHtml(id)}
+          </div>
+          <input class="input" data-note="${id}" maxlength="140" placeholder="Add a note (optional)" value="${App.esc(line.note)}">
+        </div>`;
+      }).join('');
+    }
+
+    function openSheet() { $('sheet').classList.remove('hidden'); $('backdrop').classList.remove('hidden'); }
+    function closeSheet() { $('sheet').classList.add('hidden'); $('backdrop').classList.add('hidden'); }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (btn) changeQty(btn.dataset.id, btn.dataset.act === 'inc' ? 1 : -1);
+    });
+    document.addEventListener('input', (e) => {
+      const id = e.target.dataset?.note;
+      if (id && cart[id]) { cart[id].note = e.target.value; App.store.set(cartKey, cart); }
+    });
+    $('open-cart').onclick = openSheet;
+    $('close-cart').onclick = closeSheet;
+    $('backdrop').onclick = closeSheet;
+
+    // 3. Send the order.
+    $('place-order').onclick = async () => {
+      const btn = $('place-order');
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      try {
+        const { publicId } = await App.api('/api/orders', {
+          method: 'POST',
+          body: {
+            tableToken,
+            note: $('order-note').value,
+            items: Object.entries(cart).map(([id, l]) => ({ id: Number(id), qty: l.qty, note: l.note })),
+          },
+        });
+        cart = {};
+        App.store.set(cartKey, cart);
+        App.store.set(ordersKey, [...App.store.get(ordersKey, []), publicId]);
+        App.store.set('lastTable', tableToken);
+        location.href = `/order/${publicId}`;
+      } catch (e) {
+        App.toast(e.message, 4000);
+        btn.disabled = false;
+        btn.textContent = 'Place order';
+        loadMenu(); // refresh in case something sold out
+      }
+    };
+
+    try {
+      await loadMenu();
+    } catch (e) {
+      $('menu').innerHTML = `<div class="empty-state"><h2>Couldn't load the menu</h2><p class="muted">Check your connection and refresh.</p></div>`;
+    }
+  })();
+  </script>
+</body>
+</html>

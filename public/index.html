@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QR Ordering</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="empty-state">
+    <div class="big">📱</div>
+    <h1 id="restaurant">Welcome</h1>
+    <p class="muted">Scan the QR code on your table to see the menu and order.</p>
+    <p style="margin-top:2rem"><a href="/admin">Staff login →</a></p>
+  </div>
+  <script src="/js/common.js"></script>
+  <script>App.loadConfig().then((c) => { document.getElementById('restaurant').textContent = c.restaurantName; });</script>
+</body>
+</html>

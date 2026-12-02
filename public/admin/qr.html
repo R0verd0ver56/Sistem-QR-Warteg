@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Print QR codes</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="no-print" style="padding:1rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
+    <button class="btn primary" onclick="print()">🖨 Print</button>
+    <span class="muted" id="hint">Tip: print on sticker paper or slip them into table stands.</span>
+  </div>
+  <div class="print-sheet" id="sheet"></div>
+
+  <script src="/js/common.js"></script>
+  <script>
+  (async () => {
+    await App.loadConfig();
+    try {
+      const tables = await App.api('/api/admin/tables');
+      document.getElementById('sheet').innerHTML = tables.map((t) => `
+        <div class="print-card">
+          <h2>${App.esc(t.name)}</h2>
+          <img src="/api/admin/tables/${t.id}/qr.svg?v=${encodeURIComponent(t.token)}" alt="">
+          <p><b>Scan to order</b></p>
+          <p class="muted">${App.esc(App.config.restaurantName)}</p>
+        </div>`).join('');
+    } catch (e) {
+      if (e.status === 401) location.href = '/admin';
+    }
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staff dashboard</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <!-- Login -->
+  <div class="login-wrap hidden" id="login">
+    <form class="login-card" id="login-form">
+      <h1 style="font-size:1.3rem">Staff login</h1>
+      <p class="muted" id="login-name" style="margin:.25rem 0 0"></p>
+      <label for="password">Password</label>
+      <input class="input" type="password" id="password" autocomplete="current-password" required autofocus>
+      <div class="form-error hidden" id="login-error"></div>
+      <button class="btn primary block" style="margin-top:1rem">Log in</button>
+    </form>
+  </div>
+
+  <!-- Dashboard -->
+  <div class="staff hidden" id="app">
+    <header class="topbar">
+      <h1 id="title">Dashboard</h1>
+      <nav class="tabs">
+        <button data-tab="orders" class="active">Orders</button>
+        <button data-tab="menu">Menu</button>
+        <button data-tab="tables">Tables &amp; QR</button>
+      </nav>
+      <span style="font-size:.85rem"><span class="live-dot" id="live-dot"></span><span id="live-text">Connecting…</span></span>
+      <button class="btn small" id="sound-btn" title="Play a sound when a new order arrives">🔇 Sound off</button>
+      <button class="btn small" id="logout">Log out</button>
+    </header>
+
+    <!-- Orders -->
+    <section class="panel" id="tab-orders">
+      <div class="panel-head">
+        <div class="stats">
+          <div class="stat"><b id="stat-orders">0</b><span>Orders today</span></div>
+          <div class="stat"><b id="stat-revenue">0</b><span>Sales today</span></div>
+        </div>
+        <button class="btn small" id="toggle-history">Show today's history</button>
+      </div>
+      <div class="board" id="board">
+        <div class="col"><h2>New <span id="count-new"></span></h2><div id="col-new"></div></div>
+        <div class="col"><h2>Preparing <span id="count-preparing"></span></h2><div id="col-preparing"></div></div>
+        <div class="col"><h2>Ready to serve <span id="count-ready"></span></h2><div id="col-ready"></div></div>
+      </div>
+      <div class="hidden" id="history"></div>
+    </section>
+
+    <!-- Menu -->
+    <section class="panel hidden" id="tab-menu">
+      <div class="panel-head">
+        <h2>Menu</h2>
+        <div style="display:flex;gap:.5rem">
+          <button class="btn" id="add-category">+ Category</button>
+          <button class="btn primary" id="add-item">+ Menu item</button>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:-.5rem">Switch off "Available" when something sells out. It disappears from customers' menus right away.</p>
+      <table class="list">
+        <thead><tr><th>Item</th><th>Price</th><th>Available</th><th></th></tr></thead>
+        <tbody id="menu-rows"></tbody>
+      </table>
+    </section>
+
+    <!-- Tables -->
+    <section class="panel hidden" id="tab-tables">
+      <div class="panel-head">
+        <h2>Tables &amp; QR codes</h2>
+        <div style="display:flex;gap:.5rem">
+          <a class="btn" href="/admin/qr" target="_blank">🖨 Print all QR codes</a>
+          <button class="btn primary" id="add-table">+ Table</button>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:-.5rem" id="qr-hint"></p>
+      <div class="tables-grid" id="tables-grid"></div>
+    </section>
+  </div>
+
+  <div id="modal-root"></div>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>
