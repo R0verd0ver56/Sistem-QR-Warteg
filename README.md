@@ -13,6 +13,29 @@ Dibuat dengan Node.js, Express, dan SQLite (sudah bawaan Node), serta HTML, CSS,
 
 > Catatan: tampilan aplikasi saat ini masih berbahasa Inggris. Versi Bahasa Indonesia ada di daftar rencana.
 
+## Tampilan
+
+**Di HP pelanggan**
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/menu.png" width="240" alt="Menu"><br>Menu</td>
+    <td align="center"><img src="docs/screenshots/keranjang.png" width="240" alt="Keranjang"><br>Keranjang</td>
+    <td align="center"><img src="docs/screenshots/status-pesanan.png" width="240" alt="Status pesanan"><br>Status pesanan</td>
+  </tr>
+</table>
+
+**Dashboard staf**
+
+![Papan pesanan](docs/screenshots/dashboard-pesanan.png)
+*Papan pesanan: pesanan baru langsung muncul dengan bunyi notifikasi*
+
+![Kelola menu](docs/screenshots/kelola-menu.png)
+*Kelola menu: matikan tombol "Available" saat lauk habis*
+
+![Meja dan QR code](docs/screenshots/meja-qr.png)
+*Meja & QR code: siap dicetak dan ditempel di meja*
+
 ---
 
 ## 1. Menjalankan aplikasi
