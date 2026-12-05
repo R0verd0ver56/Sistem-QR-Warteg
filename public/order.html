@@ -1,19 +1,19 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Your order</title>
+  <title>Pesananmu</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
   <div class="cust" style="padding-bottom:2rem">
     <header class="cust-header">
-      <h1 id="restaurant">Your order</h1>
+      <h1 id="restaurant">Pesananmu</h1>
       <span class="table-pill hidden" id="table-pill"></span>
     </header>
 
-    <div id="content"><p class="muted" style="padding:1rem">Loading…</p></div>
+    <div id="content"><p class="muted" style="padding:1rem">Memuat…</p></div>
   </div>
 
   <script src="/js/common.js"></script>
@@ -22,10 +22,10 @@
     const publicId = decodeURIComponent(location.pathname.split('/').pop());
     const $ = (id) => document.getElementById(id);
     const STEPS = [
-      ['new', 'Received', 'The kitchen has your order'],
-      ['preparing', 'Cooking', 'Your food is being prepared'],
-      ['ready', 'Ready', 'Your food is on its way!'],
-      ['served', 'Served', 'Selamat makan! Enjoy your meal'],
+      ['new', 'Diterima', 'Pesananmu sudah masuk'],
+      ['preparing', 'Disiapkan', 'Makananmu sedang disiapkan'],
+      ['ready', 'Diantar', 'Makananmu sedang diantar ke meja'],
+      ['served', 'Selamat makan', 'Selamat makan! Bayar di kasir setelah selesai ya'],
     ];
 
     await App.loadConfig();
@@ -35,7 +35,7 @@
     try {
       order = await App.api(`/api/orders/${encodeURIComponent(publicId)}`);
     } catch {
-      $('content').innerHTML = `<div class="empty-state"><div class="big">🔎</div><h2>Order not found</h2></div>`;
+      $('content').innerHTML = `<div class="empty-state"><div class="big">🔎</div><h2>Pesanan tidak ditemukan</h2></div>`;
       return;
     }
 
@@ -52,47 +52,52 @@
       $('content').innerHTML = `
         <div class="status-card">
           <div class="muted" style="font-size:.85rem;text-align:center">
-            Order #${App.esc(order.public_id.slice(0, 6).toUpperCase())} · ${placed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            Pesanan #${App.esc(order.code)} · ${placed.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+            ${order.customer_name ? ` · ${App.esc(order.customer_name)}` : ''}
           </div>
           ${cancelled
-            ? `<div class="status-text" style="color:var(--danger)">This order was cancelled</div>
-               <p class="muted" style="text-align:center">Please ask a staff member if this is unexpected.</p>`
+            ? `<div class="status-text" style="color:var(--danger)">Pesanan ini dibatalkan</div>
+               <p class="muted" style="text-align:center">Silakan tanya staf kalau ini tidak sesuai.</p>`
             : `<div class="steps">${STEPS.map(([s, label], i) => `
-                 <div class="step ${i < idx ? 'done' : i === idx ? 'current' : ''}">
-                   <div class="dot">${i < idx ? '✓' : i + 1}</div>${label}</div>`).join('')}
+                 <div class="step ${i < idx || order.paid ? 'done' : i === idx ? 'current' : ''}">
+                   <div class="dot">${i < idx || order.paid ? '✓' : i + 1}</div>${label}</div>`).join('')}
                </div>
-               <div class="status-text">${STEPS[idx]?.[2] || ''}</div>`}
+               <div class="status-text">${order.paid ? 'Terima kasih sudah makan di sini!' : STEPS[idx]?.[2] || ''}</div>
+               ${order.paid
+                 ? '<div class="paid-banner">✅ Sudah lunas</div>'
+                 : `<div class="bill-code">Tunjukkan kode ini ke kasir saat membayar<b>${App.esc(order.code)}</b></div>`}`}
         </div>
 
         <div class="status-card">
-          <h2 style="font-size:1rem;margin-bottom:.5rem">Items</h2>
+          <h2 style="font-size:1rem;margin-bottom:.5rem">Item</h2>
           ${order.items.map((i) => `
             <div class="line-row">
               <div><b>${i.qty}×</b> ${App.esc(i.name)}
                 ${i.note ? `<div class="line-note">“${App.esc(i.note)}”</div>` : ''}</div>
               <div>${App.money(i.price * i.qty)}</div>
             </div>`).join('')}
-          ${order.note ? `<p class="line-note" style="margin-top:.75rem">Note: ${App.esc(order.note)}</p>` : ''}
+          ${order.note ? `<p class="line-note" style="margin-top:.75rem">Catatan: ${App.esc(order.note)}</p>` : ''}
           <div class="total-row" style="margin-bottom:0"><span>Total</span><span>${App.money(order.total)}</span></div>
         </div>
 
         <div style="padding:0 1rem;display:grid;gap:.6rem">
-          ${lastTable ? `<a class="btn primary block" href="/t/${encodeURIComponent(lastTable)}">Order more</a>` : ''}
-          ${myOrders.length > 1 ? `<details class="status-card" style="margin:0"><summary style="cursor:pointer;font-weight:600">All my orders at this table (${myOrders.length})</summary>
+          ${lastTable && !order.paid ? `<a class="btn primary block" href="/t/${encodeURIComponent(lastTable)}">Pesan lagi</a>` : ''}
+          ${myOrders.length > 1 ? `<details class="status-card" style="margin:0"><summary style="cursor:pointer;font-weight:600">Semua pesanan saya di meja ini (${myOrders.length})</summary>
             <div style="margin-top:.5rem">${myOrders.slice().reverse().map((id) =>
-              `<div class="line-row"><a href="/order/${encodeURIComponent(id)}">Order #${App.esc(id.slice(0, 6).toUpperCase())}</a>${id === publicId ? '<span class="muted">viewing</span>' : ''}</div>`).join('')}</div>
+              `<div class="line-row"><a href="/order/${encodeURIComponent(id)}">Pesanan #${App.esc(id.slice(0, 6).toUpperCase())}</a>${id === publicId ? '<span class="muted">sedang dilihat</span>' : ''}</div>`).join('')}</div>
           </details>` : ''}
         </div>`;
     }
 
     render();
 
-    // Live status updates from the kitchen.
+    // Update status langsung dari dapur dan kasir.
     const events = new EventSource(`/api/orders/${encodeURIComponent(publicId)}/stream`);
     events.addEventListener('status', (e) => {
-      const { status } = JSON.parse(e.data);
-      if (status !== order.status) {
+      const { status, paid } = JSON.parse(e.data);
+      if (status !== order.status || paid !== order.paid) {
         order.status = status;
+        order.paid = paid;
         render();
         if (status === 'ready' && navigator.vibrate) navigator.vibrate([200, 100, 200]);
       }
