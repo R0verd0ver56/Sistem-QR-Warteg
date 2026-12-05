@@ -1,9 +1,14 @@
 (async () => {
   const $ = (id) => document.getElementById(id);
   await App.loadConfig();
-  document.title = `Staff · ${App.config.restaurantName}`;
+  document.title = `Staf · ${App.config.restaurantName}`;
   $('title').textContent = App.config.restaurantName;
   $('login-name').textContent = App.config.restaurantName;
+
+  const STATUS_ID = {
+    new: 'Baru', preparing: 'Disiapkan', ready: 'Siap diantar', served: 'Sudah diantar', cancelled: 'Dibatalkan',
+  };
+  const time = (s) => new Date(s.replace(' ', 'T') + 'Z').toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 
   // ---------------- Login ----------------
   async function checkLogin() {
@@ -23,7 +28,7 @@
     try {
       await App.api('/api/admin/login', { method: 'POST', body: { password: $('password').value } });
       $('password').value = '';
-      enableSound(); // the login click counts as user interaction, so audio is allowed
+      enableSound(); // klik login dihitung sebagai interaksi, jadi suara boleh diputar
       checkLogin();
     } catch (err) {
       $('login-error').textContent = err.message;
@@ -36,7 +41,7 @@
     location.reload();
   };
 
-  // Any 401 while working means the session expired.
+  // 401 saat bekerja berarti sesi sudah habis.
   async function call(url, options) {
     try {
       return await App.api(url, options);
@@ -46,29 +51,32 @@
     }
   }
 
-  // ---------------- Tabs ----------------
+  // ---------------- Tab ----------------
+  let currentTab = 'orders';
   document.querySelectorAll('[data-tab]').forEach((btn) => {
     btn.onclick = () => {
+      currentTab = btn.dataset.tab;
       document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
-      ['orders', 'menu', 'tables'].forEach((t) => $(`tab-${t}`).classList.toggle('hidden', t !== btn.dataset.tab));
-      if (btn.dataset.tab === 'menu') loadMenu();
-      if (btn.dataset.tab === 'tables') loadTables();
+      ['orders', 'cashier', 'menu', 'tables'].forEach((t) => $(`tab-${t}`).classList.toggle('hidden', t !== currentTab));
+      if (currentTab === 'cashier') loadCashier();
+      if (currentTab === 'menu') loadMenu();
+      if (currentTab === 'tables') loadTables();
     };
   });
 
-  // ---------------- Sound ----------------
+  // ---------------- Suara ----------------
   let audioCtx = null;
   function enableSound() {
     try {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
       audioCtx.resume();
-      $('sound-btn').textContent = '🔔 Sound on';
-    } catch { /* no audio support */ }
+      $('sound-btn').textContent = '🔔 Suara nyala';
+    } catch { /* browser tidak mendukung audio */ }
   }
   $('sound-btn').onclick = () => {
     if (audioCtx && audioCtx.state === 'running') {
       audioCtx.suspend();
-      $('sound-btn').textContent = '🔇 Sound off';
+      $('sound-btn').textContent = '🔇 Suara mati';
     } else {
       enableSound();
       ding();
@@ -90,17 +98,17 @@
     });
   }
 
-  // ---------------- Orders board ----------------
+  // ---------------- Papan pesanan ----------------
   let orders = new Map();
   const NEXT = {
-    new: [['preparing', 'Start cooking', 'primary'], ['cancelled', 'Cancel', 'danger']],
-    preparing: [['ready', 'Mark ready', 'primary']],
-    ready: [['served', 'Served ✓', 'primary']],
+    new: [['preparing', 'Siapkan', 'primary'], ['cancelled', 'Batalkan', 'danger']],
+    preparing: [['ready', 'Siap diantar', 'primary']],
+    ready: [['served', 'Sudah diantar ✓', 'primary']],
   };
 
   function since(created) {
     const mins = Math.floor((Date.now() - new Date(created.replace(' ', 'T') + 'Z')) / 60000);
-    return mins < 1 ? 'just now' : `${mins} min ago`;
+    return mins < 1 ? 'baru saja' : `${mins} menit lalu`;
   }
 
   function ticketHtml(o) {
@@ -109,7 +117,7 @@
         <span class="ticket-table">${App.esc(o.table_name)}</span>
         <span class="ticket-time" data-created="${o.created_at}">${since(o.created_at)}</span>
       </div>
-      <div class="muted" style="font-size:.8rem">#${App.esc(o.public_id.slice(0, 6).toUpperCase())} · ${App.money(o.total)}</div>
+      <div class="muted" style="font-size:.8rem">#${App.esc(o.code)}${o.customer_name ? ` · <b style="color:var(--ink)">${App.esc(o.customer_name)}</b>` : ''} · ${App.money(o.total)}</div>
       <ul>${o.items.map((i) => `<li><b>${i.qty}×</b>${App.esc(i.name)}
         ${i.note ? `<div class="line-note" style="margin-left:2rem">“${App.esc(i.note)}”</div>` : ''}</li>`).join('')}</ul>
       ${o.note ? `<div class="order-note">📝 ${App.esc(o.note)}</div>` : ''}
@@ -122,7 +130,7 @@
     for (const status of ['new', 'preparing', 'ready']) {
       const list = [...orders.values()].filter((o) => o.status === status);
       $(`col-${status}`).innerHTML = list.map(ticketHtml).join('') ||
-        '<p class="muted" style="text-align:center;font-size:.9rem">Nothing here</p>';
+        '<p class="muted" style="text-align:center;font-size:.9rem">Kosong</p>';
       $(`count-${status}`).textContent = list.length || '';
     }
     if (flashId) $(`ticket-${flashId}`)?.classList.add('flash');
@@ -138,17 +146,18 @@
   async function loadSummary() {
     const s = await call('/api/admin/summary');
     $('stat-orders').textContent = s.orders;
-    $('stat-revenue').textContent = App.money(s.revenue);
+    $('stat-paid').textContent = App.money(s.paid);
+    $('stat-unpaid').textContent = App.money(s.unpaid);
   }
 
   $('board').addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-order]');
     if (!btn) return;
-    if (btn.dataset.status === 'cancelled' && !confirm('Cancel this order?')) return;
+    if (btn.dataset.status === 'cancelled' && !confirm('Batalkan pesanan ini?')) return;
     btn.disabled = true;
     try {
       await call(`/api/admin/orders/${btn.dataset.order}`, { method: 'PATCH', body: { status: btn.dataset.status } });
-      // The live stream will update the board for every open dashboard.
+      // Papan di semua perangkat akan diperbarui lewat stream.
     } catch (err) {
       App.toast(err.message);
       btn.disabled = false;
@@ -159,52 +168,273 @@
     if (['new', 'preparing', 'ready'].includes(o.status)) orders.set(o.id, o);
     else orders.delete(o.id);
     renderBoard(isNew ? o.id : null);
-    loadSummary();
-    if (!$('history').classList.contains('hidden')) loadHistory();
+    refreshAfterChange();
+  }
+
+  let refreshTimer = null;
+  function refreshAfterChange() {
+    // Beberapa event bisa datang berdekatan (misalnya bayar 3 pesanan sekaligus), jadi digabung.
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      loadSummary();
+      if (currentTab === 'cashier') loadCashier();
+      if (!$('history').classList.contains('hidden')) loadHistory();
+    }, 150);
   }
 
   function connectStream() {
     const es = new EventSource('/api/admin/stream');
     es.onopen = () => {
       $('live-dot').classList.add('on');
-      $('live-text').textContent = 'Live';
-      loadOrders(); // resync anything missed while disconnected
+      $('live-text').textContent = 'Langsung';
+      loadOrders(); // ambil ulang yang terlewat saat koneksi putus
+      if (currentTab === 'cashier') loadCashier();
     };
     es.onerror = () => {
       $('live-dot').classList.remove('on');
-      $('live-text').textContent = 'Reconnecting…';
+      $('live-text').textContent = 'Menyambung ulang…';
     };
     es.addEventListener('new-order', (e) => {
       const o = JSON.parse(e.data);
       applyOrder(o, true);
       ding();
-      App.toast(`New order from ${o.table_name}`);
+      App.toast(`Pesanan baru dari ${o.table_name}`);
     });
     es.addEventListener('order-updated', (e) => applyOrder(JSON.parse(e.data), false));
+    es.addEventListener('payment', refreshAfterChange);
   }
 
-  // Today's history
+  // Riwayat hari ini
   $('toggle-history').onclick = () => {
     const showing = $('history').classList.toggle('hidden') === false;
     $('board').classList.toggle('hidden', showing);
-    $('toggle-history').textContent = showing ? 'Back to live board' : "Show today's history";
+    $('toggle-history').textContent = showing ? 'Kembali ke papan pesanan' : 'Lihat riwayat hari ini';
     if (showing) loadHistory();
   };
 
   async function loadHistory() {
     const list = await call('/api/admin/orders?scope=all');
     $('history').innerHTML = list.length ? `<table class="list">
-      <thead><tr><th>Time</th><th>Table</th><th>Items</th><th>Total</th><th>Status</th></tr></thead>
+      <thead><tr><th>Jam</th><th>Meja</th><th>Nama</th><th>Item</th><th>Total</th><th>Status</th><th>Bayar</th></tr></thead>
       <tbody>${list.map((o) => `<tr>
-        <td>${new Date(o.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+        <td>${time(o.created_at)}</td>
         <td><b>${App.esc(o.table_name)}</b></td>
+        <td>${App.esc(o.customer_name)}</td>
         <td>${o.items.map((i) => `${i.qty}× ${App.esc(i.name)}`).join(', ')}</td>
         <td>${App.money(o.total)}</td>
-        <td>${App.esc(o.status)}</td></tr>`).join('')}</tbody></table>`
-      : '<p class="muted">No orders yet today.</p>';
+        <td>${STATUS_ID[o.status] || App.esc(o.status)}</td>
+        <td>${o.payment_id ? '✅ Lunas' : o.status === 'cancelled' ? '—' : 'Belum'}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="muted">Belum ada pesanan hari ini.</p>';
   }
 
-  // ---------------- Menu management ----------------
+  // ---------------- Kasir ----------------
+  let bills = [];
+  const unchecked = new Set(); // pesanan yang tidak dicentang (misalnya orang lain di meja yang sama)
+
+  async function loadCashier() {
+    const [b, p] = await Promise.all([call('/api/admin/bills'), call('/api/admin/payments')]);
+    bills = b;
+    renderBills();
+    renderPayments(p);
+  }
+
+  function matches(bill, term) {
+    if (!term) return true;
+    const hay = [bill.table_name, ...bill.orders.flatMap((o) => [o.customer_name, o.code])].join(' ').toLowerCase();
+    return hay.includes(term);
+  }
+
+  function renderBills() {
+    const term = $('bill-search').value.trim().toLowerCase();
+    const list = bills.filter((b) => matches(b, term));
+    $('bills').innerHTML = list.map((b) => {
+      const selected = b.orders.filter((o) => !unchecked.has(o.id));
+      const sum = selected.reduce((s, o) => s + o.total, 0);
+      return `<div class="bill">
+        <div class="bill-head"><span class="ticket-table">${App.esc(b.table_name)}</span>
+          <span class="muted">${b.orders.length} pesanan · ${App.money(b.total)}</span></div>
+        ${b.orders.map((o) => `<label class="bill-order">
+          <input type="checkbox" data-bill-order="${o.id}" ${unchecked.has(o.id) ? '' : 'checked'}>
+          <div style="min-width:0">
+            <div class="meta">#${App.esc(o.code)} · ${time(o.created_at)}${o.customer_name ? ` · <b style="color:var(--ink)">${App.esc(o.customer_name)}</b>` : ''}
+              ${o.status !== 'served' ? `<span class="badge ${o.status}">${STATUS_ID[o.status]}</span>` : ''}</div>
+            <div class="items">${o.items.map((i) => `${i.qty}× ${App.esc(i.name)}`).join(', ')}</div>
+          </div>
+          <span class="amt">${App.money(o.total)}</span>
+        </label>`).join('')}
+        <div class="bill-foot">
+          <button class="btn primary block" data-pay="${App.esc(b.key)}" ${selected.length ? '' : 'disabled'}>
+            ${selected.length
+              ? `Bayar ${App.money(sum)}${selected.length < b.orders.length ? ` (${selected.length} dari ${b.orders.length} pesanan)` : ''}`
+              : 'Centang pesanan yang mau dibayar'}</button>
+        </div>
+      </div>`;
+    }).join('') || `<p class="muted">${term ? 'Tidak ada tagihan yang cocok.' : 'Semua tagihan sudah lunas. 👍'}</p>`;
+  }
+
+  function renderPayments(list) {
+    $('payments').innerHTML = list.length ? `<table class="list">
+      <thead><tr><th>No. struk</th><th>Jam</th><th>Meja / nama</th><th>Metode</th><th>Total</th><th></th></tr></thead>
+      <tbody>${list.map((p) => `<tr>
+        <td><b>${App.esc(p.receipt_no)}</b></td>
+        <td>${time(p.created_at)}</td>
+        <td>${App.esc(p.table_name)}${p.customer_name ? ` · ${App.esc(p.customer_name)}` : ''}</td>
+        <td>${p.method === 'qris' ? 'QRIS' : 'Tunai'}</td>
+        <td>${App.money(p.total)}</td>
+        <td><div class="actions"><button class="btn small" data-receipt="${p.id}">Cetak ulang</button></div></td>
+      </tr>`).join('')}</tbody></table>`
+      : '<p class="muted">Belum ada pembayaran hari ini.</p>';
+  }
+
+  $('bill-search').addEventListener('input', renderBills);
+
+  $('bills').addEventListener('change', (e) => {
+    const id = Number(e.target.dataset.billOrder);
+    if (!id) return;
+    if (e.target.checked) unchecked.delete(id); else unchecked.add(id);
+    renderBills();
+  });
+
+  $('bills').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pay]');
+    if (!btn) return;
+    const bill = bills.find((b) => b.key === btn.dataset.pay);
+    const selected = bill.orders.filter((o) => !unchecked.has(o.id));
+    paymentForm(selected, bill.table_name);
+  });
+
+  $('payments').addEventListener('click', (e) => {
+    const id = e.target.dataset.receipt;
+    if (id) showReceipt(id);
+  });
+
+  function paymentForm(selectedOrders, tableName) {
+    const total = selectedOrders.reduce((s, o) => s + o.total, 0);
+    const notes = [50000, 100000, 20000, 10000].filter((n) => n > total).sort((a, b) => a - b).slice(0, 3);
+    let method = 'tunai';
+    modal({
+      title: `Pembayaran · ${App.esc(tableName)}`,
+      body: `
+        <div class="pay-total">${App.money(total)}</div>
+        <div class="segmented">
+          <button type="button" class="active" data-method="tunai">💵 Tunai</button>
+          <button type="button" data-method="qris">📱 QRIS</button>
+        </div>
+        <div id="cash-box">
+          <label for="f-cash">Uang diterima</label>
+          <input class="input" id="f-cash" type="number" step="any" inputmode="numeric" placeholder="Kosongkan kalau uang pas">
+          <div class="quick-cash">
+            <button type="button" class="btn small" data-cash="${total}">Uang pas</button>
+            ${notes.map((n) => `<button type="button" class="btn small" data-cash="${n}">${App.money(n)}</button>`).join('')}
+          </div>
+          <div class="change-row"><span>Kembalian</span><span id="f-change">${App.money(0)}</span></div>
+        </div>
+        <p class="muted hidden" id="qris-box" style="margin-top:1rem">Minta pelanggan scan QRIS warung. Pastikan pembayaran sudah masuk sebelum menekan Lunas.</p>`,
+      submitLabel: 'Lunas & cetak struk',
+      onOpen(root) {
+        const cash = root.querySelector('#f-cash');
+        const update = () => {
+          const given = Number(cash.value || total);
+          $('f-change').textContent = given >= total ? App.money(given - total) : 'Uang kurang';
+        };
+        cash.addEventListener('input', update);
+        root.querySelectorAll('[data-cash]').forEach((b) => b.onclick = () => { cash.value = b.dataset.cash; update(); });
+        root.querySelectorAll('[data-method]').forEach((b) => b.onclick = () => {
+          method = b.dataset.method;
+          root.querySelectorAll('[data-method]').forEach((x) => x.classList.toggle('active', x === b));
+          $('cash-box').classList.toggle('hidden', method !== 'tunai');
+          $('qris-box').classList.toggle('hidden', method !== 'qris');
+        });
+        cash.focus();
+      },
+      async onSubmit() {
+        const { id } = await call('/api/admin/payments', {
+          method: 'POST',
+          body: { orderIds: selectedOrders.map((o) => o.id), method, cashGiven: method === 'tunai' ? $('f-cash').value : undefined },
+        });
+        unchecked.clear(); // orang berikutnya di meja yang sama mulai dari semua tercentang
+        loadCashier();
+        loadSummary();
+        setTimeout(() => showReceipt(id), 0);
+      },
+    });
+  }
+
+  function showReceipt(id) {
+    modal({
+      title: 'Struk pembayaran',
+      body: `<iframe class="receipt-frame" id="receipt-frame" src="/admin/receipt/${encodeURIComponent(id)}"></iframe>
+        <p class="muted" style="font-size:.8rem;margin:.5rem 0 0">Struk wajib dicetak dan diberikan ke pelanggan.
+          <a href="/admin/receipt/${encodeURIComponent(id)}" target="_blank">Buka di tab baru</a></p>`,
+      submitLabel: '🖨 Cetak struk',
+      cancelLabel: 'Selesai',
+      async onSubmit() {
+        $('receipt-frame').contentWindow.print();
+        return 'keep';
+      },
+    });
+  }
+
+  // Pesanan bungkus: pelanggan pesan langsung ke pelayan, kasir memasukkan item saat bayar.
+  $('add-takeaway').onclick = async () => {
+    const menu = await call('/api/admin/menu');
+    const avail = menu.items.filter((i) => i.available);
+    const picked = new Map(); // id -> qty
+    modal({
+      title: 'Pesanan bungkus',
+      wide: true,
+      body: `
+        <p class="muted" style="margin:.25rem 0 .5rem">Klik item untuk menambah. Klik kanan (atau tekan lama) untuk mengurangi.</p>
+        <div class="pick-grid" id="pick-grid">${menu.categories.map((c) => {
+          const items = avail.filter((i) => i.category_id === c.id);
+          return items.length ? `<div class="pick-cat">${App.esc(c.name)}</div>${items.map((i) => `
+            <button type="button" class="pick" data-pick="${i.id}">
+              <div class="p-name">${App.esc(i.name)}</div><div class="p-price">${App.money(i.price)}</div>
+            </button>`).join('')}` : '';
+        }).join('')}</div>
+        <label for="f-tname">Nama pelanggan (opsional)</label>
+        <input class="input" id="f-tname" maxlength="40" placeholder="mis. Pak Budi">
+        <div class="change-row"><span id="t-count">0 item</span><span id="t-total">${App.money(0)}</span></div>`,
+      submitLabel: 'Lanjut ke pembayaran',
+      onOpen(root) {
+        const render = () => {
+          let count = 0, total = 0;
+          root.querySelectorAll('[data-pick]').forEach((el) => {
+            const id = Number(el.dataset.pick);
+            const qty = picked.get(id) || 0;
+            el.classList.toggle('on', qty > 0);
+            el.querySelector('.p-qty')?.remove();
+            if (qty) el.insertAdjacentHTML('beforeend', `<span class="p-qty">${qty}</span>`);
+            count += qty;
+            total += qty * avail.find((i) => i.id === id).price;
+          });
+          $('t-count').textContent = `${count} item`;
+          $('t-total').textContent = App.money(total);
+        };
+        const change = (id, d) => {
+          const qty = Math.max(0, (picked.get(id) || 0) + d);
+          if (qty) picked.set(id, qty); else picked.delete(id);
+          render();
+        };
+        root.querySelectorAll('[data-pick]').forEach((el) => {
+          const id = Number(el.dataset.pick);
+          el.onclick = () => change(id, 1);
+          el.oncontextmenu = (e) => { e.preventDefault(); change(id, -1); };
+        });
+      },
+      async onSubmit() {
+        if (!picked.size) throw new Error('Pilih minimal satu item.');
+        const order = await call('/api/admin/takeaway', {
+          method: 'POST',
+          body: { customerName: $('f-tname').value, items: [...picked].map(([id, qty]) => ({ id, qty })) },
+        });
+        loadCashier();
+        setTimeout(() => paymentForm([order], 'Bungkus'), 0);
+      },
+    });
+  };
+
+  // ---------------- Kelola menu ----------------
   let menuData = { categories: [], items: [] };
 
   async function loadMenu() {
@@ -212,14 +442,14 @@
     $('menu-rows').innerHTML = menuData.categories.map((c) => {
       const items = menuData.items.filter((i) => i.category_id === c.id);
       return `<tr class="cat-row"><td colspan="3">${App.esc(c.name)}</td>
-        <td><div class="actions">${items.length ? '' : `<button class="btn small danger" data-del-cat="${c.id}">Delete category</button>`}</div></td></tr>
+        <td><div class="actions">${items.length ? '' : `<button class="btn small danger" data-del-cat="${c.id}">Hapus kategori</button>`}</div></td></tr>
         ${items.map((i) => `<tr>
           <td><b>${App.esc(i.name)}</b><div class="muted" style="font-size:.85rem">${App.esc(i.description)}</div></td>
           <td>${App.money(i.price)}</td>
           <td><label class="switch" style="margin:0"><input type="checkbox" data-avail="${i.id}" ${i.available ? 'checked' : ''}><span></span></label></td>
           <td><div class="actions">
-            <button class="btn small" data-edit="${i.id}">Edit</button>
-            <button class="btn small danger" data-del="${i.id}">Delete</button></div></td>
+            <button class="btn small" data-edit="${i.id}">Ubah</button>
+            <button class="btn small danger" data-del="${i.id}">Hapus</button></div></td>
         </tr>`).join('')}`;
     }).join('');
   }
@@ -229,7 +459,7 @@
     if (!id) return;
     try {
       await call(`/api/admin/items/${id}/availability`, { method: 'PATCH', body: { available: e.target.checked } });
-      App.toast(e.target.checked ? 'Back on the menu' : 'Marked sold out');
+      App.toast(e.target.checked ? 'Tersedia lagi di menu' : 'Ditandai habis');
     } catch (err) {
       App.toast(err.message);
       e.target.checked = !e.target.checked;
@@ -239,25 +469,25 @@
   $('menu-rows').addEventListener('click', async (e) => {
     const t = e.target;
     if (t.dataset.edit) itemForm(menuData.items.find((i) => i.id === Number(t.dataset.edit)));
-    if (t.dataset.del && confirm('Delete this item? Past orders keep their record.')) {
+    if (t.dataset.del && confirm('Hapus item ini? Pesanan lama tetap tersimpan.')) {
       await call(`/api/admin/items/${t.dataset.del}`, { method: 'DELETE' });
       loadMenu();
     }
-    if (t.dataset.delCat && confirm('Delete this empty category?')) {
+    if (t.dataset.delCat && confirm('Hapus kategori kosong ini?')) {
       try { await call(`/api/admin/categories/${t.dataset.delCat}`, { method: 'DELETE' }); loadMenu(); }
       catch (err) { App.toast(err.message); }
     }
   });
 
   $('add-item').onclick = () => {
-    if (!menuData.categories.length) return App.toast('Add a category first');
+    if (!menuData.categories.length) return App.toast('Tambahkan kategori dulu');
     itemForm(null);
   };
 
   $('add-category').onclick = () => modal({
-    title: 'New category',
-    body: `<label for="f-cat">Name</label><input class="input" id="f-cat" maxlength="60" placeholder="e.g. Desserts" required>`,
-    submitLabel: 'Add category',
+    title: 'Kategori baru',
+    body: `<label for="f-cat">Nama</label><input class="input" id="f-cat" maxlength="60" placeholder="mis. Sambal" required>`,
+    submitLabel: 'Tambah kategori',
     async onSubmit() {
       await call('/api/admin/categories', { method: 'POST', body: { name: $('f-cat').value } });
       loadMenu();
@@ -266,20 +496,20 @@
 
   function itemForm(item) {
     modal({
-      title: item ? 'Edit item' : 'New menu item',
+      title: item ? 'Ubah item' : 'Item menu baru',
       body: `
-        <label for="f-name">Name</label>
+        <label for="f-name">Nama</label>
         <input class="input" id="f-name" maxlength="80" required value="${App.esc(item?.name || '')}">
-        <label for="f-desc">Description</label>
+        <label for="f-desc">Keterangan</label>
         <textarea class="input" id="f-desc" rows="2" maxlength="300">${App.esc(item?.description || '')}</textarea>
-        <label for="f-price">Price (${App.esc(App.config.currency)}, whole number)</label>
-        <input class="input" id="f-price" type="number" min="0" step="1" required value="${item?.price ?? ''}">
-        <label for="f-cat">Category</label>
+        <label for="f-price">Harga (Rp, angka bulat)</label>
+        <input class="input" id="f-price" type="number" min="0" step="500" required value="${item?.price ?? ''}">
+        <label for="f-cat">Kategori</label>
         <select class="input" id="f-cat">${menuData.categories.map((c) =>
           `<option value="${c.id}" ${item?.category_id === c.id ? 'selected' : ''}>${App.esc(c.name)}</option>`).join('')}</select>
-        <label for="f-img">Photo URL (optional)</label>
+        <label for="f-img">Link foto (opsional)</label>
         <input class="input" id="f-img" type="url" placeholder="https://…" value="${App.esc(item?.image_url || '')}">`,
-      submitLabel: item ? 'Save changes' : 'Add item',
+      submitLabel: item ? 'Simpan' : 'Tambah item',
       async onSubmit() {
         const body = {
           name: $('f-name').value,
@@ -295,69 +525,81 @@
     });
   }
 
-  // ---------------- Tables & QR ----------------
+  // ---------------- Meja & QR ----------------
   async function loadTables() {
     const tables = await call('/api/admin/tables');
     const isLocal = /localhost|127\.0\.0\.1/.test(location.host);
     $('qr-hint').innerHTML = isLocal
-      ? '⚠️ You opened this page via <b>localhost</b>, so these QR codes point to localhost and <b>won\'t work on phones</b>. Open the dashboard using your computer\'s network address (e.g. http://192.168.1.20:3000/admin) or set PUBLIC_URL. See the README.'
-      : 'Each QR code opens the menu for that table. Print them and stick them on the tables.';
+      ? '⚠️ Halaman ini dibuka lewat <b>localhost</b>, jadi QR code mengarah ke localhost dan <b>tidak bisa dibuka di HP</b>. Buka dashboard memakai alamat IP komputer (mis. http://192.168.1.20:3000/admin) atau atur PUBLIC_URL. Lihat README.'
+      : 'Setiap QR code membuka menu untuk meja itu. Cetak lalu tempel di meja.';
     $('tables-grid').innerHTML = tables.map((t) => `
       <div class="table-card">
         <h3>${App.esc(t.name)}</h3>
-        <img src="/api/admin/tables/${t.id}/qr.svg?v=${encodeURIComponent(t.token)}" alt="QR code for ${App.esc(t.name)}">
+        <img src="/api/admin/tables/${t.id}/qr.svg?v=${encodeURIComponent(t.token)}" alt="QR code ${App.esc(t.name)}">
         <div class="url"><a href="${App.esc(t.url)}" target="_blank">${App.esc(t.url)}</a></div>
         <div class="actions" style="justify-content:center">
-          <button class="btn small" data-regen="${t.id}" title="Makes the old QR code stop working">New code</button>
-          <button class="btn small danger" data-del-table="${t.id}">Delete</button>
+          <button class="btn small" data-regen="${t.id}" title="QR code lama tidak berlaku lagi">Kode baru</button>
+          <button class="btn small danger" data-del-table="${t.id}">Hapus</button>
         </div>
-      </div>`).join('') || '<p class="muted">No tables yet.</p>';
+      </div>`).join('') || '<p class="muted">Belum ada meja.</p>';
   }
 
   $('tables-grid').addEventListener('click', async (e) => {
     const t = e.target;
-    if (t.dataset.regen && confirm('Generate a new QR code? The old printed code will stop working.')) {
+    if (t.dataset.regen && confirm('Buat QR code baru? QR code lama yang sudah dicetak tidak akan berlaku lagi.')) {
       await call(`/api/admin/tables/${t.dataset.regen}/regenerate`, { method: 'POST' });
       loadTables();
     }
-    if (t.dataset.delTable && confirm('Delete this table? Its QR code will stop working.')) {
+    if (t.dataset.delTable && confirm('Hapus meja ini? QR code-nya tidak akan berlaku lagi.')) {
       await call(`/api/admin/tables/${t.dataset.delTable}`, { method: 'DELETE' });
       loadTables();
     }
   });
 
   $('add-table').onclick = () => modal({
-    title: 'New table',
-    body: `<label for="f-table">Table name</label><input class="input" id="f-table" maxlength="40" placeholder="e.g. Table 7, Patio 2" required>`,
-    submitLabel: 'Add table',
+    title: 'Meja baru',
+    body: `<label for="f-table">Nama meja</label><input class="input" id="f-table" maxlength="40" placeholder="mis. Meja 9, Lesehan 2" required>`,
+    submitLabel: 'Tambah meja',
     async onSubmit() {
       await call('/api/admin/tables', { method: 'POST', body: { name: $('f-table').value } });
       loadTables();
     },
   });
 
-  // ---------------- Modal helper ----------------
-  function modal({ title, body, submitLabel, onSubmit }) {
+  // ---------------- Modal ----------------
+  // onSubmit boleh mengembalikan 'keep' supaya modal tetap terbuka.
+  function modal({ title, body, submitLabel, cancelLabel = 'Batal', wide = false, onOpen, onSubmit }) {
     const root = $('modal-root');
-    root.innerHTML = `<div class="modal-backdrop"><form class="modal">
+    root.innerHTML = `<div class="modal-backdrop"><form class="modal ${wide ? 'wide' : ''}" novalidate>
       <h2 style="font-size:1.15rem">${title}</h2>${body}
       <div class="form-error hidden" id="modal-error"></div>
       <div class="modal-actions">
-        <button type="button" class="btn" id="modal-cancel">Cancel</button>
-        <button class="btn primary">${submitLabel}</button>
+        <button type="button" class="btn" id="modal-cancel">${cancelLabel}</button>
+        <button class="btn primary" id="modal-submit">${submitLabel}</button>
       </div></form></div>`;
     const close = () => { root.innerHTML = ''; };
     $('modal-cancel').onclick = close;
     root.querySelector('.modal-backdrop').onclick = (e) => { if (e.target.classList.contains('modal-backdrop')) close(); };
-    root.querySelector('input, textarea, select')?.focus();
-    root.querySelector('form').onsubmit = async (e) => {
+    const form = root.querySelector('form');
+    if (onOpen) onOpen(root);
+    else form.querySelector('input, textarea, select')?.focus();
+    form.onsubmit = async (e) => {
       e.preventDefault();
-      try { await onSubmit(); close(); }
-      catch (err) { $('modal-error').textContent = err.message; $('modal-error').classList.remove('hidden'); }
+      if (!form.checkValidity()) { form.reportValidity(); return; }
+      const btn = $('modal-submit');
+      btn.disabled = true;
+      try {
+        const result = await onSubmit();
+        if (result === 'keep') btn.disabled = false; else close();
+      } catch (err) {
+        $('modal-error').textContent = err.message;
+        $('modal-error').classList.remove('hidden');
+        btn.disabled = false;
+      }
     };
   }
 
-  // ---------------- Start ----------------
+  // ---------------- Mulai ----------------
   let started = false;
   function startDashboard() {
     if (started) return;

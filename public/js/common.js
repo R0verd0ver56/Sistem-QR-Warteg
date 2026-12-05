@@ -30,7 +30,7 @@ const App = {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.error || `Request failed (${res.status})`);
+      const err = new Error(data.error || `Permintaan gagal (${res.status})`);
       err.status = res.status;
       throw err;
     }
