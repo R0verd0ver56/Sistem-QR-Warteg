@@ -29,22 +29,37 @@ CREATE TABLE IF NOT EXISTS menu_items (
   category_id INTEGER NOT NULL REFERENCES categories(id),
   name        TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
-  price       INTEGER NOT NULL,                 -- whole currency units (e.g. Rupiah)
+  price       INTEGER NOT NULL,                 -- whole Rupiah
   image_url   TEXT NOT NULL DEFAULT '',
   available   INTEGER NOT NULL DEFAULT 1,
   sort        INTEGER NOT NULL DEFAULT 0
 );
 
+-- One row per payment at the cashier. Every payment gets a receipt number.
+CREATE TABLE IF NOT EXISTS payments (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  receipt_no    TEXT NOT NULL UNIQUE,           -- e.g. 261205-007
+  table_name    TEXT NOT NULL,
+  customer_name TEXT NOT NULL DEFAULT '',
+  total         INTEGER NOT NULL,
+  method        TEXT NOT NULL,                  -- tunai | qris
+  cash_given    INTEGER NOT NULL DEFAULT 0,
+  change_given  INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS orders (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  public_id  TEXT NOT NULL UNIQUE,              -- what the customer sees in their status URL
-  table_id   INTEGER REFERENCES tables(id) ON DELETE SET NULL,
-  table_name TEXT NOT NULL,                     -- snapshot, survives table deletion
-  status     TEXT NOT NULL DEFAULT 'new',       -- new | preparing | ready | served | cancelled
-  note       TEXT NOT NULL DEFAULT '',
-  total      INTEGER NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  public_id     TEXT NOT NULL UNIQUE,           -- what the customer sees in their status URL
+  table_id      INTEGER REFERENCES tables(id) ON DELETE SET NULL,
+  table_name    TEXT NOT NULL,                  -- snapshot, survives table deletion ("Bungkus" for takeaway)
+  customer_name TEXT NOT NULL DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'new',    -- new | preparing | ready | served | cancelled
+  note          TEXT NOT NULL DEFAULT '',
+  total         INTEGER NOT NULL,
+  payment_id    INTEGER REFERENCES payments(id),-- NULL until paid at the cashier
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -56,15 +71,26 @@ CREATE TABLE IF NOT EXISTS order_items (
   qty          INTEGER NOT NULL,
   note         TEXT NOT NULL DEFAULT ''
 );
+`);
 
+// Upgrade databases created by the first version of the app.
+const orderCols = db.prepare('PRAGMA table_info(orders)').all().map((c) => c.name);
+if (!orderCols.includes('customer_name')) {
+  db.exec(`ALTER TABLE orders ADD COLUMN customer_name TEXT NOT NULL DEFAULT ''`);
+}
+if (!orderCols.includes('payment_id')) {
+  db.exec('ALTER TABLE orders ADD COLUMN payment_id INTEGER REFERENCES payments(id)');
+}
+db.exec(`
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+CREATE INDEX IF NOT EXISTS idx_orders_unpaid ON orders(payment_id);
 `);
 
 function newToken(bytes = 9) {
   return crypto.randomBytes(bytes).toString('base64url');
 }
 
-// Seed sample data the first time the app runs.
+// Seed a sample warteg menu the first time the app runs.
 function seedIfEmpty() {
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM categories').get();
   if (n > 0) return;
@@ -76,24 +102,37 @@ function seedIfEmpty() {
   const addTable = db.prepare('INSERT INTO tables (name, token) VALUES (?, ?)');
 
   const menu = [
-    ['Pempek', [
-      ['Pempek Kapal Selam', 'Fish cake filled with egg, served with cuko', 25000],
-      ['Pempek Lenjer', 'Classic long fish cake, sliced, with cuko', 18000],
-      ['Pempek Adaan', 'Round fried fish balls with shallots', 15000],
-      ['Pempek Campur (5 pcs)', 'Mixed assortment, perfect for sharing', 40000],
+    ['Nasi', [
+      ['Nasi Putih', 'Satu porsi penuh', 5000],
+      ['Nasi Setengah', 'Setengah porsi', 3000],
     ]],
-    ['Mains', [
-      ['Tekwan', 'Fish ball soup with mushrooms and glass noodles', 22000],
-      ['Model', 'Fish cake stuffed with tofu in clear broth', 22000],
-      ['Mie Celor', 'Noodles in coconut-shrimp broth with egg', 25000],
-      ['Pindang Patin', 'Sour-spicy catfish soup', 45000],
-      ['Nasi Goreng Spesial', 'Fried rice with egg, chicken and crackers', 28000],
+    ['Lauk', [
+      ['Ayam Goreng', 'Paha atau dada, digoreng garing', 12000],
+      ['Ayam Balado', 'Ayam goreng dengan sambal balado', 13000],
+      ['Rendang Sapi', 'Daging sapi bumbu rendang', 15000],
+      ['Ikan Tongkol Balado', 'Tongkol goreng dengan sambal merah', 8000],
+      ['Telur Balado', 'Telur rebus goreng, sambal balado', 5000],
+      ['Telur Dadar', 'Dadar tebal dengan daun bawang', 5000],
+      ['Tempe Orek', 'Tempe kering manis pedas', 3000],
+      ['Perkedel Kentang', '', 3000],
     ]],
-    ['Drinks', [
-      ['Es Teh Manis', 'Sweet iced tea', 6000],
-      ['Es Jeruk', 'Fresh iced orange', 10000],
-      ['Es Kacang Merah', 'Red bean ice with condensed milk', 15000],
-      ['Kopi Hitam', 'Hot black coffee', 8000],
+    ['Sayur', [
+      ['Sayur Asem', 'Kuah asam segar', 4000],
+      ['Sayur Sop', 'Wortel, kol, kentang', 4000],
+      ['Tumis Kangkung', '', 4000],
+      ['Terong Balado', '', 4000],
+    ]],
+    ['Gorengan', [
+      ['Tempe Goreng', 'Per potong', 1500],
+      ['Tahu Goreng', 'Per potong', 1500],
+      ['Bakwan Sayur', 'Per potong', 1500],
+    ]],
+    ['Minuman', [
+      ['Es Teh Manis', '', 4000],
+      ['Teh Tawar Hangat', '', 2000],
+      ['Es Jeruk', 'Jeruk peras', 6000],
+      ['Kopi Hitam', '', 4000],
+      ['Air Mineral', 'Botol 600 ml', 4000],
     ]],
   ];
 
@@ -103,7 +142,7 @@ function seedIfEmpty() {
       const { lastInsertRowid: catId } = addCat.run(cat, ci);
       items.forEach(([name, desc, price], ii) => addItem.run(catId, name, desc, price, ii));
     });
-    for (let i = 1; i <= 6; i++) addTable.run(`Table ${i}`, newToken());
+    for (let i = 1; i <= 8; i++) addTable.run(`Meja ${i}`, newToken());
     db.exec('COMMIT');
   } catch (e) {
     db.exec('ROLLBACK');

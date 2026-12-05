@@ -4,20 +4,22 @@ const crypto = require('node:crypto');
 const QRCode = require('qrcode');
 const { db, newToken } = require('./db');
 
-// ---------- Config (override with environment variables) ----------
+// ---------- Pengaturan (bisa diganti lewat environment variable) ----------
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
-const RESTAURANT_NAME = process.env.RESTAURANT_NAME || 'Warung Pempek Demo';
+const RESTAURANT_NAME = process.env.RESTAURANT_NAME || 'Warteg Demo';
+const RESTAURANT_ADDRESS = process.env.RESTAURANT_ADDRESS || 'Jl. Contoh No. 1, Palembang';
 const CURRENCY = process.env.CURRENCY || 'IDR';
 const LOCALE = process.env.LOCALE || 'id-ID';
-// Hours ahead of UTC, used to decide what "today" means for stats. 7 = WIB (Jakarta/Palembang).
+// Selisih jam dari UTC, dipakai untuk menentukan "hari ini" di statistik dan nomor struk. 7 = WIB.
 const UTC_OFFSET_HOURS = Number(process.env.UTC_OFFSET_HOURS ?? 7);
 const DAY_SHIFT = `${UTC_OFFSET_HOURS >= 0 ? '+' : ''}${UTC_OFFSET_HOURS} hours`;
-// The address phones will open when they scan. Must be reachable from the phone,
-// e.g. http://192.168.1.20:3000 on shop Wi-Fi, or your real domain once deployed.
+// Alamat yang dibuka HP saat scan QR. Harus bisa dijangkau dari HP,
+// misalnya http://192.168.1.20:3000 di Wi-Fi warung, atau domain asli setelah online.
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
 
 const STATUSES = ['new', 'preparing', 'ready', 'served', 'cancelled'];
+const TAKEAWAY_NAME = 'Bungkus';
 
 const app = express();
 app.use(express.json({ limit: '50kb' }));
@@ -38,15 +40,64 @@ function baseUrl(req) {
   return PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
 }
 
+function shortCode(publicId) {
+  return publicId.slice(0, 6).toUpperCase();
+}
+
 function loadOrder(where, value) {
   const order = q(`SELECT * FROM orders WHERE ${where} = ?`).get(value);
   if (!order) return null;
   order.items = q('SELECT name, price, qty, note FROM order_items WHERE order_id = ?').all(order.id);
+  order.code = shortCode(order.public_id);
   return order;
 }
 
-// ---------- Live updates (Server-Sent Events) ----------
-const staffClients = new Set();          // kitchen dashboards
+function transaction(fn) {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+// Check items against the menu. Prices always come from the database, never from the browser.
+function readLines(items) {
+  if (!Array.isArray(items) || items.length === 0) return { error: 'Keranjang masih kosong.' };
+  if (items.length > 40) return { error: 'Terlalu banyak jenis item dalam satu pesanan.' };
+  const getItem = q('SELECT id, name, price, available FROM menu_items WHERE id = ?');
+  const lines = [];
+  for (const raw of items) {
+    const item = getItem.get(Number(raw?.id));
+    const qty = Number(raw?.qty);
+    if (!item) return { error: 'Ada item yang sudah tidak ada di menu. Silakan muat ulang halaman.' };
+    if (!item.available) return { error: `Maaf, "${item.name}" baru saja habis.` };
+    if (!Number.isInteger(qty) || qty < 1 || qty > 50) return { error: 'Jumlah tidak valid.' };
+    lines.push({ ...item, qty, note: cleanText(raw.note, 140) });
+  }
+  return { lines, total: lines.reduce((sum, l) => sum + l.price * l.qty, 0) };
+}
+
+function insertOrder({ tableId, tableName, customerName, note, lines, total, status = 'new' }) {
+  const publicId = newToken(12);
+  transaction(() => {
+    const { lastInsertRowid: orderId } = q(
+      `INSERT INTO orders (public_id, table_id, table_name, customer_name, note, total, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(publicId, tableId, tableName, customerName, note, total, status);
+    const addLine = q(
+      'INSERT INTO order_items (order_id, menu_item_id, name, price, qty, note) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    for (const l of lines) addLine.run(orderId, l.id, l.name, l.price, l.qty, l.note);
+  });
+  return loadOrder('public_id', publicId);
+}
+
+// ---------- Update langsung (Server-Sent Events) ----------
+const staffClients = new Set();          // dashboard staf & kasir
 const customerClients = new Map();       // publicId -> Set(res)
 
 function sseOpen(req, res) {
@@ -66,14 +117,18 @@ function send(res, event, data) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-function broadcastOrder(order, event) {
-  for (const res of staffClients) send(res, event, order);
-  const subs = customerClients.get(order.public_id);
-  if (subs) for (const res of subs) send(res, 'status', { status: order.status });
+function broadcastStaff(event, data) {
+  for (const res of staffClients) send(res, event, data);
 }
 
-// ---------- Staff authentication (simple session cookie) ----------
-const sessions = new Map(); // token -> expiry ms
+function broadcastOrder(order, event) {
+  broadcastStaff(event, order);
+  const subs = customerClients.get(order.public_id);
+  if (subs) for (const res of subs) send(res, 'status', { status: order.status, paid: !!order.payment_id });
+}
+
+// ---------- Login staf (cookie sesi sederhana) ----------
+const sessions = new Map(); // token -> waktu kedaluwarsa (ms)
 const SESSION_MS = 12 * 60 * 60 * 1000;
 
 function getCookie(req, name) {
@@ -90,7 +145,7 @@ function requireStaff(req, res, next) {
   const exp = token && sessions.get(token);
   if (!exp || exp < Date.now()) {
     if (token) sessions.delete(token);
-    return res.status(401).json({ error: 'Not logged in' });
+    return res.status(401).json({ error: 'Belum login' });
   }
   next();
 }
@@ -101,22 +156,23 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-// ---------- Pages ----------
+// ---------- Halaman ----------
 const page = (file) => (req, res) => res.sendFile(path.join(__dirname, 'public', file));
 app.get('/', page('index.html'));
 app.get('/t/:token', page('menu.html'));
 app.get('/order/:publicId', page('order.html'));
 app.get('/admin', page('admin/index.html'));
 app.get('/admin/qr', page('admin/qr.html'));
+app.get('/admin/receipt/:id', page('admin/receipt.html'));
 
-// ---------- Public API (customers) ----------
+// ---------- API publik (pelanggan) ----------
 app.get('/api/config', (req, res) => {
-  res.json({ restaurantName: RESTAURANT_NAME, currency: CURRENCY, locale: LOCALE });
+  res.json({ restaurantName: RESTAURANT_NAME, address: RESTAURANT_ADDRESS, currency: CURRENCY, locale: LOCALE });
 });
 
 app.get('/api/table/:token', (req, res) => {
   const table = q('SELECT name FROM tables WHERE token = ?').get(req.params.token);
-  if (!table) return res.status(404).json({ error: 'Unknown table. Please ask a staff member.' });
+  if (!table) return res.status(404).json({ error: 'Meja tidak dikenali. Silakan tanya staf.' });
   res.json(table);
 });
 
@@ -134,57 +190,36 @@ app.get('/api/menu', (req, res) => {
 });
 
 app.post('/api/orders', (req, res) => {
-  const { tableToken, items, note } = req.body || {};
+  const { tableToken, items, note, customerName } = req.body || {};
   const table = q('SELECT id, name FROM tables WHERE token = ?').get(String(tableToken || ''));
-  if (!table) return badRequest(res, 'Unknown table. Please scan the QR code again.');
-  if (!Array.isArray(items) || items.length === 0) return badRequest(res, 'Your cart is empty.');
-  if (items.length > 40) return badRequest(res, 'Too many different items in one order.');
+  if (!table) return badRequest(res, 'Meja tidak dikenali. Silakan scan ulang QR code.');
+  const { lines, total, error } = readLines(items);
+  if (error) return badRequest(res, error);
 
-  // Never trust prices from the browser: look everything up again.
-  const getItem = q('SELECT id, name, price, available FROM menu_items WHERE id = ?');
-  const lines = [];
-  for (const raw of items) {
-    const item = getItem.get(Number(raw?.id));
-    const qty = Number(raw?.qty);
-    if (!item) return badRequest(res, 'An item in your cart no longer exists. Please refresh.');
-    if (!item.available) return badRequest(res, `Sorry, "${item.name}" just sold out.`);
-    if (!Number.isInteger(qty) || qty < 1 || qty > 50) return badRequest(res, 'Invalid quantity.');
-    lines.push({ ...item, qty, note: cleanText(raw.note, 140) });
-  }
-  const total = lines.reduce((sum, l) => sum + l.price * l.qty, 0);
-  const publicId = newToken(12);
-
-  db.exec('BEGIN');
-  try {
-    const { lastInsertRowid: orderId } = q(
-      'INSERT INTO orders (public_id, table_id, table_name, note, total) VALUES (?, ?, ?, ?, ?)'
-    ).run(publicId, table.id, table.name, cleanText(note, 300), total);
-    const addLine = q(
-      'INSERT INTO order_items (order_id, menu_item_id, name, price, qty, note) VALUES (?, ?, ?, ?, ?, ?)'
-    );
-    for (const l of lines) addLine.run(orderId, l.id, l.name, l.price, l.qty, l.note);
-    db.exec('COMMIT');
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
-
-  broadcastOrder(loadOrder('public_id', publicId), 'new-order');
-  res.status(201).json({ publicId });
+  const order = insertOrder({
+    tableId: table.id,
+    tableName: table.name,
+    customerName: cleanText(customerName, 40),
+    note: cleanText(note, 300),
+    lines,
+    total,
+  });
+  broadcastOrder(order, 'new-order');
+  res.status(201).json({ publicId: order.public_id });
 });
 
 app.get('/api/orders/:publicId', (req, res) => {
   const order = loadOrder('public_id', req.params.publicId);
-  if (!order) return res.status(404).json({ error: 'Order not found' });
-  const { id, table_id, ...publicOrder } = order;
-  res.json(publicOrder);
+  if (!order) return res.status(404).json({ error: 'Pesanan tidak ditemukan' });
+  const { id, table_id, payment_id, ...publicOrder } = order;
+  res.json({ ...publicOrder, paid: !!payment_id });
 });
 
 app.get('/api/orders/:publicId/stream', (req, res) => {
-  const order = q('SELECT public_id, status FROM orders WHERE public_id = ?').get(req.params.publicId);
+  const order = q('SELECT public_id, status, payment_id FROM orders WHERE public_id = ?').get(req.params.publicId);
   if (!order) return res.status(404).end();
   sseOpen(req, res);
-  send(res, 'status', { status: order.status });
+  send(res, 'status', { status: order.status, paid: !!order.payment_id });
   if (!customerClients.has(order.public_id)) customerClients.set(order.public_id, new Set());
   customerClients.get(order.public_id).add(res);
   req.on('close', () => {
@@ -194,10 +229,10 @@ app.get('/api/orders/:publicId/stream', (req, res) => {
   });
 });
 
-// ---------- Staff API ----------
+// ---------- API staf ----------
 app.post('/api/admin/login', (req, res) => {
   if (!safeEqual(req.body?.password || '', ADMIN_PASSWORD)) {
-    return res.status(401).json({ error: 'Wrong password' });
+    return res.status(401).json({ error: 'Password salah' });
   }
   const token = newToken(24);
   sessions.set(token, Date.now() + SESSION_MS);
@@ -220,7 +255,7 @@ app.use('/api/admin', admin);
 
 admin.get('/me', (req, res) => res.json({ ok: true }));
 
-// Orders
+// Pesanan
 admin.get('/orders', (req, res) => {
   const active = req.query.scope !== 'all';
   const rows = q(
@@ -233,12 +268,11 @@ admin.get('/orders', (req, res) => {
 
 admin.patch('/orders/:id', (req, res) => {
   const { status } = req.body || {};
-  if (!STATUSES.includes(status)) return badRequest(res, 'Invalid status');
-  const info = q(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(
-    status,
-    Number(req.params.id)
-  );
-  if (info.changes === 0) return res.status(404).json({ error: 'Order not found' });
+  if (!STATUSES.includes(status)) return badRequest(res, 'Status tidak valid');
+  const current = q('SELECT payment_id FROM orders WHERE id = ?').get(Number(req.params.id));
+  if (!current) return res.status(404).json({ error: 'Pesanan tidak ditemukan' });
+  if (status === 'cancelled' && current.payment_id) return badRequest(res, 'Pesanan yang sudah dibayar tidak bisa dibatalkan.');
+  q(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(status, Number(req.params.id));
   const order = loadOrder('id', Number(req.params.id));
   broadcastOrder(order, 'order-updated');
   res.json(order);
@@ -251,12 +285,119 @@ admin.get('/stream', (req, res) => {
 });
 
 admin.get('/summary', (req, res) => {
+  const orders = q(
+    `SELECT COUNT(*) AS n FROM orders
+      WHERE status != 'cancelled' AND date(created_at, ?) = date('now', ?)`
+  ).get(DAY_SHIFT, DAY_SHIFT).n;
+  const paid = q(
+    `SELECT COALESCE(SUM(total), 0) AS s FROM payments WHERE date(created_at, ?) = date('now', ?)`
+  ).get(DAY_SHIFT, DAY_SHIFT).s;
+  const unpaid = q(
+    `SELECT COALESCE(SUM(total), 0) AS s FROM orders WHERE payment_id IS NULL AND status != 'cancelled'`
+  ).get().s;
+  res.json({ orders, paid, unpaid });
+});
+
+// Kasir: tagihan yang belum dibayar, dikelompokkan per meja
+admin.get('/bills', (req, res) => {
+  const rows = q(
+    `SELECT id FROM orders WHERE payment_id IS NULL AND status != 'cancelled' ORDER BY id`
+  ).all();
+  const groups = new Map();
+  for (const { id } of rows) {
+    const o = loadOrder('id', id);
+    const key = o.table_id ? `t${o.table_id}` : `x${o.table_name}`;
+    if (!groups.has(key)) groups.set(key, { key, table_name: o.table_name, orders: [], total: 0 });
+    const g = groups.get(key);
+    g.orders.push(o);
+    g.total += o.total;
+  }
+  res.json([...groups.values()]);
+});
+
+// Pesanan bungkus yang dimasukkan kasir (pelanggan pesan langsung ke pelayan)
+admin.post('/takeaway', (req, res) => {
+  const { lines, total, error } = readLines(req.body?.items);
+  if (error) return badRequest(res, error);
+  const order = insertOrder({
+    tableId: null,
+    tableName: TAKEAWAY_NAME,
+    customerName: cleanText(req.body?.customerName, 40),
+    note: '',
+    lines,
+    total,
+    status: 'served',
+  });
+  res.status(201).json(order);
+});
+
+// Bayar satu atau beberapa pesanan sekaligus. Selalu menghasilkan nomor struk.
+admin.post('/payments', (req, res) => {
+  const ids = [...new Set((req.body?.orderIds || []).map(Number))].filter(Number.isInteger);
+  const method = req.body?.method === 'qris' ? 'qris' : 'tunai';
+  if (ids.length === 0) return badRequest(res, 'Pilih pesanan yang mau dibayar.');
+
+  const orders = ids.map((id) => q('SELECT * FROM orders WHERE id = ?').get(id));
+  if (orders.some((o) => !o)) return badRequest(res, 'Ada pesanan yang tidak ditemukan.');
+  if (orders.some((o) => o.payment_id)) return badRequest(res, 'Ada pesanan yang sudah dibayar.');
+  if (orders.some((o) => o.status === 'cancelled')) return badRequest(res, 'Ada pesanan yang sudah dibatalkan.');
+
+  const total = orders.reduce((s, o) => s + o.total, 0);
+  let cashGiven = total;
+  if (method === 'tunai' && req.body?.cashGiven !== undefined && req.body?.cashGiven !== '') {
+    cashGiven = Number(req.body.cashGiven);
+    if (!Number.isInteger(cashGiven) || cashGiven < total) return badRequest(res, 'Uang yang diterima kurang dari total.');
+  }
+  const tableName = [...new Set(orders.map((o) => o.table_name))].join(', ');
+  const customerName = [...new Set(orders.map((o) => o.customer_name).filter(Boolean))].join(', ');
+
+  const paymentId = transaction(() => {
+    const { day, n } = q(
+      `SELECT substr(strftime('%Y%m%d', 'now', ?), 3) AS day,
+              (SELECT COUNT(*) FROM payments WHERE date(created_at, ?) = date('now', ?)) AS n`
+    ).get(DAY_SHIFT, DAY_SHIFT, DAY_SHIFT);
+    const receiptNo = `${day}-${String(n + 1).padStart(3, '0')}`;
+    const { lastInsertRowid } = q(
+      `INSERT INTO payments (receipt_no, table_name, customer_name, total, method, cash_given, change_given)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(receiptNo, tableName, customerName, total, method, cashGiven, cashGiven - total);
+    const mark = q(
+      `UPDATE orders SET payment_id = ?,
+              status = CASE WHEN status IN ('new','preparing','ready') THEN 'served' ELSE status END,
+              updated_at = datetime('now')
+        WHERE id = ?`
+    );
+    for (const o of orders) mark.run(lastInsertRowid, o.id);
+    return lastInsertRowid;
+  });
+
+  for (const o of orders) broadcastOrder(loadOrder('id', o.id), 'order-updated');
+  broadcastStaff('payment', { id: paymentId });
+  res.status(201).json({ id: paymentId });
+});
+
+admin.get('/payments', (req, res) => {
   res.json(
     q(
-      `SELECT COUNT(*) AS orders, COALESCE(SUM(total), 0) AS revenue
-         FROM orders WHERE status != 'cancelled' AND date(created_at, ?) = date('now', ?)`
-    ).get(DAY_SHIFT, DAY_SHIFT)
+      `SELECT * FROM payments WHERE date(created_at, ?) = date('now', ?) ORDER BY id DESC`
+    ).all(DAY_SHIFT, DAY_SHIFT)
   );
+});
+
+admin.get('/payments/:id', (req, res) => {
+  const payment = q('SELECT * FROM payments WHERE id = ?').get(Number(req.params.id));
+  if (!payment) return res.status(404).json({ error: 'Pembayaran tidak ditemukan' });
+  const orders = q('SELECT id FROM orders WHERE payment_id = ? ORDER BY id').all(payment.id);
+  // Gabungkan item yang sama (nama + harga) supaya struk lebih ringkas.
+  const lines = new Map();
+  for (const { id } of orders) {
+    for (const i of loadOrder('id', id).items) {
+      const key = `${i.name}|${i.price}`;
+      if (!lines.has(key)) lines.set(key, { name: i.name, price: i.price, qty: 0 });
+      lines.get(key).qty += i.qty;
+    }
+  }
+  res.json({ ...payment, lines: [...lines.values()] });
 });
 
 // Menu
@@ -276,10 +417,10 @@ function readItem(body) {
     image_url: cleanText(body?.image_url, 500),
     available: body?.available === false || body?.available === 0 ? 0 : 1,
   };
-  if (!item.name) return { error: 'Name is required' };
-  if (!Number.isInteger(item.price) || item.price < 0) return { error: 'Price must be a whole number' };
-  if (!q('SELECT 1 FROM categories WHERE id = ?').get(item.category_id)) return { error: 'Pick a category' };
-  if (item.image_url && !/^https?:\/\//i.test(item.image_url)) return { error: 'Image URL must start with http(s)://' };
+  if (!item.name) return { error: 'Nama wajib diisi' };
+  if (!Number.isInteger(item.price) || item.price < 0) return { error: 'Harga harus angka bulat' };
+  if (!q('SELECT 1 FROM categories WHERE id = ?').get(item.category_id)) return { error: 'Pilih kategori' };
+  if (item.image_url && !/^https?:\/\//i.test(item.image_url)) return { error: 'Link foto harus diawali http(s)://' };
   return { item };
 }
 
@@ -300,7 +441,7 @@ admin.put('/items/:id', (req, res) => {
     `UPDATE menu_items SET category_id=?, name=?, description=?, price=?, image_url=?, available=?
      WHERE id = ?`
   ).run(item.category_id, item.name, item.description, item.price, item.image_url, item.available, Number(req.params.id));
-  if (info.changes === 0) return res.status(404).json({ error: 'Item not found' });
+  if (info.changes === 0) return res.status(404).json({ error: 'Item tidak ditemukan' });
   res.json(q('SELECT * FROM menu_items WHERE id = ?').get(Number(req.params.id)));
 });
 
@@ -317,7 +458,7 @@ admin.delete('/items/:id', (req, res) => {
 
 admin.post('/categories', (req, res) => {
   const name = cleanText(req.body?.name, 60);
-  if (!name) return badRequest(res, 'Name is required');
+  if (!name) return badRequest(res, 'Nama wajib diisi');
   const { m } = q('SELECT COALESCE(MAX(sort), -1) AS m FROM categories').get();
   const { lastInsertRowid } = q('INSERT INTO categories (name, sort) VALUES (?, ?)').run(name, m + 1);
   res.status(201).json({ id: lastInsertRowid, name });
@@ -325,12 +466,12 @@ admin.post('/categories', (req, res) => {
 
 admin.delete('/categories/:id', (req, res) => {
   const { n } = q('SELECT COUNT(*) AS n FROM menu_items WHERE category_id = ?').get(Number(req.params.id));
-  if (n > 0) return badRequest(res, 'Move or delete the items in this category first.');
+  if (n > 0) return badRequest(res, 'Pindahkan atau hapus dulu item di kategori ini.');
   q('DELETE FROM categories WHERE id = ?').run(Number(req.params.id));
   res.json({ ok: true });
 });
 
-// Tables & QR codes
+// Meja & QR code
 admin.get('/tables', (req, res) => {
   const base = baseUrl(req);
   const tables = q('SELECT id, name, token FROM tables ORDER BY id').all();
@@ -339,13 +480,13 @@ admin.get('/tables', (req, res) => {
 
 admin.post('/tables', (req, res) => {
   const name = cleanText(req.body?.name, 40);
-  if (!name) return badRequest(res, 'Name is required');
+  if (!name) return badRequest(res, 'Nama wajib diisi');
   const { lastInsertRowid } = q('INSERT INTO tables (name, token) VALUES (?, ?)').run(name, newToken());
   res.status(201).json({ id: lastInsertRowid, name });
 });
 
 admin.post('/tables/:id/regenerate', (req, res) => {
-  // Use this if a QR code leaks (e.g. someone photographs it and orders from home).
+  // Dipakai kalau QR code bocor (misalnya difoto lalu dipakai pesan dari rumah).
   q('UPDATE tables SET token = ? WHERE id = ?').run(newToken(), Number(req.params.id));
   res.json({ ok: true });
 });
@@ -366,21 +507,21 @@ admin.get('/tables/:id/qr.svg', async (req, res) => {
   res.type('image/svg+xml').send(svg);
 });
 
-// ---------- Errors ----------
-app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+// ---------- Error ----------
+app.use('/api', (req, res) => res.status(404).json({ error: 'Tidak ditemukan' }));
 app.use((err, req, res, next) => {
   console.error(err);
-  res.status(500).json({ error: 'Something went wrong' });
+  res.status(500).json({ error: 'Terjadi kesalahan di server' });
 });
 
 app.listen(PORT, () => {
-  console.log(`\n  ${RESTAURANT_NAME} is running`);
-  console.log(`  Staff dashboard: http://localhost:${PORT}/admin`);
+  console.log(`\n  ${RESTAURANT_NAME} sudah berjalan`);
+  console.log(`  Dashboard staf: http://localhost:${PORT}/admin`);
   if (ADMIN_PASSWORD === 'admin123') {
-    console.log('  ⚠  Using the default password "admin123". Set ADMIN_PASSWORD before real use.');
+    console.log('  ⚠  Masih memakai password default "admin123". Ganti ADMIN_PASSWORD sebelum dipakai sungguhan.');
   }
   if (!PUBLIC_URL) {
-    console.log('  ℹ  PUBLIC_URL not set: QR codes will use whatever address you open /admin with.');
+    console.log('  ℹ  PUBLIC_URL belum diatur: QR code memakai alamat yang dipakai untuk membuka /admin.');
   }
   console.log('');
 });

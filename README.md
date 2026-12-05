@@ -1,17 +1,33 @@
 # Pemesanan QR untuk Warteg
 
-Pelanggan duduk, scan QR code di meja, lalu pesan makanan dari HP. Tidak perlu antre dan tidak perlu ambil nomor. Pesanan langsung muncul di layar staf, makanan diantar ke meja, dan pelanggan bayar di kasir setelah selesai makan. Status pesanan bisa dilihat langsung di HP pelanggan (Diterima → Dimasak → Siap → Disajikan).
+Pelanggan duduk, scan QR code di meja, lalu pesan makanan dari HP. Tidak perlu antre dan tidak perlu ambil nomor. Pesanan langsung muncul di layar staf, makanan diantar ke meja, dan pelanggan bayar di kasir setelah selesai makan. Setiap pembayaran mendapat struk.
 
-**Fitur yang sudah ada**
+> Ini adalah **mock-up / contoh kerja** untuk menunjukkan ide. Belum dipakai di warteg sungguhan.
 
-- **Menu untuk pelanggan** (`/t/<kode-meja>`): tampilan untuk HP, tab kategori, keranjang dengan catatan per item, catatan untuk dapur, halaman status pesanan yang update otomatis, dan tombol "Pesan lagi"
-- **Dashboard staf** (`/admin`): papan pesanan langsung (Baru / Disiapkan / Siap) dengan bunyi notifikasi, jumlah pesanan dan penjualan hari ini, serta riwayat pesanan
-- **Kelola menu**: tambah, ubah, dan hapus item dan kategori, plus tombol "habis" yang bisa dipakai dengan sekali tekan
+## Alur
+
+**Makan di tempat**
+1. Pelanggan duduk dan scan QR code di meja.
+2. Pelanggan memilih menu, boleh mengisi nama, lalu menekan **Pesan sekarang**.
+3. Pesanan muncul di dashboard staf dengan bunyi notifikasi. Staf menyiapkan dan mengantar makanan ke meja.
+4. Selesai makan, pelanggan ke kasir dan menyebutkan meja atau nama, atau menunjukkan **kode tagihan** di HP-nya.
+5. Kasir memilih tagihan, menerima uang, lalu menekan **Lunas & cetak struk**. Struk dicetak dan diberikan ke pelanggan.
+
+**Bungkus**
+1. Pelanggan langsung bicara dengan pelayan, dan pelayan menyiapkan pesanannya (seperti biasa).
+2. Pelayan memberi tahu kasir apa yang dipesan. Kasir menekan **+ Pesanan bungkus**, memilih itemnya, lalu menerima pembayaran dan mencetak struk.
+
+## Fitur
+
+- **Menu untuk pelanggan** (`/t/<kode-meja>`): tampilan untuk HP, tab kategori, keranjang dengan catatan per item, nama pelanggan (opsional), catatan untuk dapur, dan tombol "Pesan lagi"
+- **Status pesanan di HP pelanggan**: Diterima → Disiapkan → Diantar → Selamat makan, update otomatis, dengan kode tagihan untuk ditunjukkan ke kasir dan tanda "Sudah lunas" setelah bayar
+- **Papan pesanan** (`/admin`): pesanan Baru / Disiapkan / Siap diantar dengan bunyi notifikasi, plus jumlah pesanan, total yang sudah dibayar, dan total yang belum dibayar
+- **Kasir**: tagihan belum dibayar dikelompokkan per meja, pencarian berdasarkan meja, nama, atau kode tagihan, bayar sebagian pesanan di satu meja (untuk meja yang dipakai bersama), tunai dengan hitung kembalian atau QRIS, pesanan bungkus, dan daftar pembayaran hari ini dengan tombol cetak ulang
+- **Struk**: nomor struk per hari (misalnya `261205-007`), ukuran printer thermal 58 mm
+- **Kelola menu**: tambah, ubah, dan hapus item dan kategori, plus tombol "Tersedia" untuk menandai lauk yang habis
 - **Meja & QR code**: tambah meja, cetak semua QR code dalam satu halaman, dan tombol "Kode baru" untuk mengganti QR code yang bocor
 
-Dibuat dengan Node.js, Express, dan SQLite (sudah bawaan Node), serta HTML, CSS, dan JS biasa. Tidak ada proses build dan hanya ada 2 dependency.
-
-> Catatan: tampilan aplikasi saat ini masih berbahasa Inggris. Versi Bahasa Indonesia ada di daftar rencana.
+Semua tampilan memakai Bahasa Indonesia. Dibuat dengan Node.js, Express, dan SQLite (sudah bawaan Node), serta HTML, CSS, dan JS biasa. Tidak ada proses build dan hanya ada 2 dependency.
 
 ## Tampilan
 
@@ -19,9 +35,10 @@ Dibuat dengan Node.js, Express, dan SQLite (sudah bawaan Node), serta HTML, CSS,
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/menu.png" width="240" alt="Menu"><br>Menu</td>
-    <td align="center"><img src="docs/screenshots/keranjang.png" width="240" alt="Keranjang"><br>Keranjang</td>
-    <td align="center"><img src="docs/screenshots/status-pesanan.png" width="240" alt="Status pesanan"><br>Status pesanan</td>
+    <td align="center"><img src="docs/screenshots/menu.png" width="200" alt="Menu"><br>Menu</td>
+    <td align="center"><img src="docs/screenshots/keranjang.png" width="200" alt="Keranjang"><br>Keranjang</td>
+    <td align="center"><img src="docs/screenshots/status-pesanan.png" width="200" alt="Status pesanan"><br>Status + kode tagihan</td>
+    <td align="center"><img src="docs/screenshots/status-lunas.png" width="200" alt="Sudah lunas"><br>Setelah bayar</td>
   </tr>
 </table>
 
@@ -30,8 +47,20 @@ Dibuat dengan Node.js, Express, dan SQLite (sudah bawaan Node), serta HTML, CSS,
 ![Papan pesanan](docs/screenshots/dashboard-pesanan.png)
 *Papan pesanan: pesanan baru langsung muncul dengan bunyi notifikasi*
 
+![Kasir](docs/screenshots/kasir.png)
+*Kasir: tagihan per meja. Di meja yang dipakai bersama, kasir bisa memilih pesanan siapa yang dibayar*
+
+![Pembayaran](docs/screenshots/pembayaran.png)
+*Pembayaran: tunai dengan hitung kembalian, atau QRIS*
+
+![Struk](docs/screenshots/struk.png)
+*Struk: dicetak untuk setiap pembayaran*
+
+![Pesanan bungkus](docs/screenshots/bungkus.png)
+*Pesanan bungkus: kasir memasukkan item yang disebutkan pelayan*
+
 ![Kelola menu](docs/screenshots/kelola-menu.png)
-*Kelola menu: matikan tombol "Available" saat lauk habis*
+*Kelola menu: matikan "Tersedia" saat lauk habis*
 
 ![Meja dan QR code](docs/screenshots/meja-qr.png)
 *Meja & QR code: siap dicetak dan ditempel di meja*
@@ -49,7 +78,9 @@ npm start
 
 Buka http://localhost:3000/admin dan login dengan password **`admin123`**.
 
-Saat pertama kali dijalankan, aplikasi membuat `data/restaurant.db` berisi contoh menu (pempek, tekwan, minuman, dan lain-lain) dan 6 meja. Untuk mulai dari awal, matikan server lalu hapus folder `data/`.
+Saat pertama kali dijalankan, aplikasi membuat `data/restaurant.db` berisi contoh menu warteg (nasi, lauk, sayur, gorengan, minuman) dan 8 meja. Untuk mulai dari awal, matikan server lalu hapus folder `data/`.
+
+> Kalau sebelumnya sudah pernah menjalankan versi lama (menu pempek), hapus folder `data/` supaya menu warteg yang baru muncul.
 
 Saat coding, pakai `npm run dev` supaya server restart otomatis setiap kali file disimpan.
 
@@ -61,22 +92,35 @@ QR code berisi alamat web, dan HP harus bisa membuka alamat itu. Di HP, `localho
 2. Cari alamat IP lokal komputer:
    - Windows: jalankan `ipconfig` lalu lihat "IPv4 Address" (misalnya `192.168.1.20`)
    - Mac/Linux: `ipconfig getifaddr en0` atau `hostname -I`
-3. Di komputer, buka `http://192.168.1.20:3000/admin` (pakai IP kamu), bukan localhost. Lalu buka menu **Tables & QR**.
+3. Di komputer, buka `http://192.168.1.20:3000/admin` (pakai IP kamu), bukan localhost. Lalu buka menu **Meja & QR**.
 4. Scan salah satu QR code dengan HP. Buat pesanan, lalu lihat pesanan muncul di dashboard.
+5. Buka tab **Kasir**, bayar tagihannya, dan lihat struknya. Status di HP berubah jadi "Sudah lunas".
 
 Kalau HP tidak bisa terhubung, izinkan Node di firewall (biasanya Windows akan bertanya saat pertama kali dijalankan).
 
-## 3. Pengaturan
+**Tips untuk demo:** buka dashboard di laptop, lalu pesan dari 2 HP di meja yang sama dengan nama berbeda. Di tab Kasir terlihat bagaimana kasir bisa membayar pesanan satu orang saja.
+
+## 3. Mencetak struk
+
+Struk dibuka di browser dan dicetak lewat menu cetak biasa (tombol **Cetak struk**). Ukurannya untuk printer thermal 58 mm.
+
+- **Tablet Android:** pasang aplikasi print service untuk printer thermal (biasanya disediakan oleh merek printernya), supaya printer muncul di menu cetak Android.
+- **Kertas 80 mm:** ubah ukuran `58mm` / `48mm` di `public/admin/receipt.html` menjadi `80mm` / `72mm`.
+
+Untuk mock-up ini, pratinjau struk di layar sudah cukup. Dukungan printer langsung (tanpa menu cetak) bisa dibuat nanti kalau warteg setuju, dengan menyesuaikan merek dan model printernya.
+
+## 4. Pengaturan
 
 Atur lewat environment variable:
 
 | Variable | Default | Fungsi |
 |---|---|---|
 | `ADMIN_PASSWORD` | `admin123` | Password login staf. **Wajib diganti.** |
-| `RESTAURANT_NAME` | `Warung Pempek Demo` | Nama yang tampil di setiap halaman |
+| `RESTAURANT_NAME` | `Warteg Demo` | Nama yang tampil di setiap halaman dan di struk |
+| `RESTAURANT_ADDRESS` | `Jl. Contoh No. 1, Palembang` | Alamat di struk |
 | `PUBLIC_URL` | *(alamat yang dipakai untuk membuka /admin)* | Alamat dasar yang dimasukkan ke QR code, misalnya `https://pesan.wartegku.com` |
 | `CURRENCY` / `LOCALE` | `IDR` / `id-ID` | Format harga |
-| `UTC_OFFSET_HOURS` | `7` | Zona waktu untuk statistik "hari ini" (7 = WIB) |
+| `UTC_OFFSET_HOURS` | `7` | Zona waktu untuk statistik "hari ini" dan nomor struk (7 = WIB) |
 | `PORT` | `3000` | Port server |
 | `DATA_DIR` | `./data` | Lokasi file database |
 
@@ -84,33 +128,36 @@ Contoh:
 
 ```bash
 # Mac/Linux
-ADMIN_PASSWORD=rahasia RESTAURANT_NAME="Warteg Bahari" npm start
+ADMIN_PASSWORD=rahasia RESTAURANT_NAME="Warteg Sari Rasa" npm start
 ```
 
 ```powershell
 # Windows PowerShell
-$env:ADMIN_PASSWORD="rahasia"; $env:RESTAURANT_NAME="Warteg Bahari"; npm start
+$env:ADMIN_PASSWORD="rahasia"; $env:RESTAURANT_NAME="Warteg Sari Rasa"; npm start
 ```
 
-## 4. Cara kerjanya
+## 5. Cara kerjanya
 
 ```
-server.js            Server Express: halaman, API JSON, update langsung, pembuatan QR
-db.js                Struktur database SQLite + data contoh
+server.js            Server Express: halaman, API JSON, update langsung, pembayaran, pembuatan QR
+db.js                Struktur database SQLite + contoh menu warteg
 public/
   menu.html          Menu + keranjang pelanggan   (/t/:tableToken)
   order.html         Status pesanan pelanggan     (/order/:publicId)
-  admin/index.html   Dashboard staf               (/admin)
+  admin/index.html   Dashboard staf & kasir       (/admin)
+  admin/receipt.html Struk 58 mm                  (/admin/receipt/:id)
   admin/qr.html      Halaman cetak QR             (/admin/qr)
-  js/admin.js        Logika dashboard
+  js/admin.js        Logika dashboard dan kasir
   js/common.js       Fungsi bersama (format harga, fetch, escaping)
   css/style.css      Semua style
 ```
 
-- **Setiap meja punya kode acak** (misalnya `/t/s3eHAqTqiZsF`), bukan `/t/1`. Jadi orang tidak bisa menebak link meja lain lalu memesan atas nama meja itu. Kalau ada QR code yang difoto dan disalahgunakan, tekan **New code**. Kode lama langsung tidak berlaku, lalu cetak ulang QR-nya.
+- **Setiap meja punya kode acak** (misalnya `/t/s3eHAqTqiZsF`), bukan `/t/1`. Jadi orang tidak bisa menebak link meja lain lalu memesan atas nama meja itu. Kalau ada QR code yang difoto dan disalahgunakan, tekan **Kode baru**. Kode lama langsung tidak berlaku, lalu cetak ulang QR-nya.
 - **Harga selalu dihitung ulang di server.** Browser hanya mengirim ID item dan jumlahnya, jadi tidak ada yang bisa mengubah harga lewat browser.
+- **Satu pembayaran bisa mencakup beberapa pesanan** (misalnya pelanggan yang pesan lagi), dan pesanan di meja yang sama bisa dibayar terpisah. Pesanan yang sudah dibayar tidak bisa dibayar dua kali atau dibatalkan.
+- **Nomor struk** dibuat per hari: `YYMMDD-urutan`, misalnya `261205-007` untuk pembayaran ke-7 tanggal 5 Desember 2026.
 - **Update langsung memakai Server-Sent Events (SSE).** Ini koneksi HTTP biasa yang dipakai server untuk mengirim pesan, jadi tidak perlu library WebSocket dan tidak perlu polling. Dashboard otomatis menyambung ulang kalau koneksi terputus.
-- **Pesanan menyimpan salinan** nama dan harga item. Kalau menu diubah atau dihapus nanti, pesanan lama tidak ikut berubah.
+- **Pesanan menyimpan salinan** nama dan harga item. Kalau menu diubah atau dihapus nanti, pesanan lama dan struk tidak ikut berubah.
 - **Login staf** memakai satu password bersama, dengan cookie sesi HttpOnly yang berlaku 12 jam. Sesi disimpan di memori, jadi kalau server di-restart semua staf harus login ulang.
 - **Pelanggan tidak perlu membuat akun.** Meja dikenali dari QR code, dan HP pelanggan menyimpan daftar pesanannya sendiri di browser.
 
@@ -120,15 +167,19 @@ public/
 |---|---|---|
 | `GET /api/menu` | publik | Item yang tersedia, dikelompokkan per kategori |
 | `GET /api/table/:token` | publik | Cek kode meja |
-| `POST /api/orders` | publik | `{ tableToken, note, items: [{ id, qty, note }] }` |
+| `POST /api/orders` | publik | `{ tableToken, customerName, note, items: [{ id, qty, note }] }` |
 | `GET /api/orders/:publicId` (`/stream`) | publik | Detail pesanan / status langsung |
 | `POST /api/admin/login` | — | `{ password }` |
 | `GET /api/admin/orders` (`?scope=all`) | staf | Pesanan aktif / pesanan hari ini |
 | `PATCH /api/admin/orders/:id` | staf | `{ status: new / preparing / ready / served / cancelled }` |
-| `GET /api/admin/stream` | staf | Event pesanan baru dan perubahan status |
+| `GET /api/admin/bills` | staf | Tagihan belum dibayar, per meja |
+| `POST /api/admin/takeaway` | staf | `{ customerName, items: [{ id, qty }] }` |
+| `POST /api/admin/payments` | staf | `{ orderIds: [..], method: tunai / qris, cashGiven }` |
+| `GET /api/admin/payments` (`/:id`) | staf | Pembayaran hari ini / detail struk |
+| `GET /api/admin/stream` | staf | Event pesanan baru, perubahan status, dan pembayaran |
 | `/api/admin/items`, `/categories`, `/tables` | staf | Kelola menu & meja |
 
-## 5. Menaruh aplikasi online
+## 6. Menaruh aplikasi online
 
 Supaya pelanggan bisa memakai data seluler, aplikasi perlu alamat publik dengan HTTPS:
 
@@ -137,13 +188,11 @@ Supaya pelanggan bisa memakai data seluler, aplikasi perlu alamat publik dengan 
 
 Atur `PUBLIC_URL` ke domain kamu **sebelum** mencetak QR code.
 
-## 6. Rencana selanjutnya
+## 7. Rencana selanjutnya
 
-- **Antrean yang adil**: pesanan paling lama selalu di atas, timer yang berubah warna, dan posisi antrean ("Antrian ke-3") di HP pelanggan
-- **Layar kasir**: tagihan per meja atau per nama, tombol "Lunas", dan kode tagihan di HP pelanggan
-- **Nama pelanggan** saat checkout, karena meja warteg sering dipakai bersama
+- **Antrean yang adil**: timer yang berubah warna di papan pesanan, dan posisi antrean ("Antrian ke-3") di HP pelanggan
+- **Cetak langsung ke printer thermal** tanpa menu cetak, sesuai printer yang dipakai warteg
 - **Stok porsi harian** yang otomatis jadi "habis" saat mencapai 0
-- **Pesanan bungkus** dengan QR code terpisah di kasir dan nomor ambil
-- **Tampilan Bahasa Indonesia** dan **upload foto menu** langsung dari HP
-- **Input pesanan oleh staf** untuk pelanggan yang tidak memakai HP
-- **Pembayaran QRIS** lewat payment gateway seperti Midtrans atau Xendit
+- **Upload foto menu** langsung dari HP
+- **Laporan penjualan harian** (per item dan per metode bayar)
+- **Pembayaran QRIS otomatis** lewat payment gateway seperti Midtrans atau Xendit
