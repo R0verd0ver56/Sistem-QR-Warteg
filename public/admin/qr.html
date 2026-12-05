@@ -1,14 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="utf-8">
-  <title>Print QR codes</title>
+  <title>Cetak QR code</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
   <div class="no-print" style="padding:1rem;display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
-    <button class="btn primary" onclick="print()">🖨 Print</button>
-    <span class="muted" id="hint">Tip: print on sticker paper or slip them into table stands.</span>
+    <button class="btn primary" onclick="print()">🖨 Cetak</button>
+    <span class="muted" id="hint">Tips: cetak di kertas stiker atau masukkan ke akrilik meja.</span>
   </div>
   <div class="print-sheet" id="sheet"></div>
 
@@ -22,7 +22,7 @@
         <div class="print-card">
           <h2>${App.esc(t.name)}</h2>
           <img src="/api/admin/tables/${t.id}/qr.svg?v=${encodeURIComponent(t.token)}" alt="">
-          <p><b>Scan to order</b></p>
+          <p><b>Scan untuk pesan</b></p><p style="font-size:10pt">Bayar di kasir setelah makan</p>
           <p class="muted">${App.esc(App.config.restaurantName)}</p>
         </div>`).join('');
     } catch (e) {

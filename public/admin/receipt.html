@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Struk</title>
+  <style>
+    /* Dibuat untuk printer thermal 58 mm (area cetak ±48 mm). Untuk kertas 80 mm, ganti 58mm/48mm jadi 80mm/72mm. */
+    @page { size: 58mm auto; margin: 0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eee; font-family: ui-monospace, "Courier New", monospace; color: #000; }
+    .paper { width: 58mm; margin: 12px auto; background: #fff; padding: 4mm 5mm 6mm; font-size: 11px; line-height: 1.35; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+    .center { text-align: center; }
+    .shop { font-size: 14px; font-weight: 700; }
+    hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
+    .row { display: flex; justify-content: space-between; gap: 6px; }
+    .row span:last-child { text-align: right; white-space: nowrap; }
+    .item-name { font-weight: 700; }
+    .total { font-size: 13px; font-weight: 700; }
+    .muted { color: #444; }
+    .actions { text-align: center; margin: 10px; font-family: system-ui, sans-serif; }
+    .actions button { font: inherit; font-weight: 600; padding: 8px 18px; border-radius: 8px; border: 0; background: #c2410c; color: #fff; cursor: pointer; }
+    @media print {
+      body { background: #fff; }
+      .paper { margin: 0; box-shadow: none; width: 48mm; padding: 0 0 4mm; }
+      .actions { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="actions"><button onclick="print()">🖨 Cetak</button></div>
+  <div class="paper" id="paper">Memuat…</div>
+
+  <script src="/js/common.js"></script>
+  <script>
+  (async () => {
+    const id = location.pathname.split('/').pop();
+    // Di dalam pratinjau kasir sudah ada tombol cetak sendiri.
+    if (window.self !== window.top) document.querySelector('.actions').style.display = 'none';
+    await App.loadConfig();
+    let p;
+    try {
+      p = await App.api(`/api/admin/payments/${encodeURIComponent(id)}`);
+    } catch (e) {
+      if (e.status === 401) location.href = '/admin';
+      document.getElementById('paper').textContent = 'Struk tidak ditemukan.';
+      return;
+    }
+    const rp = (n) => new Intl.NumberFormat('id-ID').format(n);
+    const when = new Date(p.created_at.replace(' ', 'T') + 'Z');
+    document.title = `Struk ${p.receipt_no}`;
+    document.getElementById('paper').innerHTML = `
+      <div class="center shop">${App.esc(App.config.restaurantName)}</div>
+      <div class="center muted">${App.esc(App.config.address || '')}</div>
+      <hr>
+      <div class="row"><span>No. Struk</span><span>${App.esc(p.receipt_no)}</span></div>
+      <div class="row"><span>Tanggal</span><span>${when.toLocaleDateString('id-ID')} ${when.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span></div>
+      <div class="row"><span>Meja</span><span>${App.esc(p.table_name)}</span></div>
+      ${p.customer_name ? `<div class="row"><span>Nama</span><span>${App.esc(p.customer_name)}</span></div>` : ''}
+      <hr>
+      ${p.lines.map((l) => `
+        <div class="item-name">${App.esc(l.name)}</div>
+        <div class="row"><span>${l.qty} x ${rp(l.price)}</span><span>${rp(l.qty * l.price)}</span></div>`).join('')}
+      <hr>
+      <div class="row total"><span>TOTAL</span><span>Rp ${rp(p.total)}</span></div>
+      ${p.method === 'tunai'
+        ? `<div class="row"><span>Tunai</span><span>${rp(p.cash_given)}</span></div>
+           <div class="row"><span>Kembali</span><span>${rp(p.change_given)}</span></div>`
+        : `<div class="row"><span>Bayar</span><span>QRIS</span></div>`}
+      <hr>
+      <div class="center">*** LUNAS ***</div>
+      <div class="center">Terima kasih, selamat makan!</div>
+      <div class="center muted" style="margin-top:4px">Simpan struk ini sebagai bukti pembayaran</div>`;
+    if (new URLSearchParams(location.search).get('print') === '1') setTimeout(() => print(), 300);
+  })();
+  </script>
+</body>
+</html>

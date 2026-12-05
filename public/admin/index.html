@@ -1,21 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Staff dashboard</title>
+  <title>Dashboard staf</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body>
+<body class="staff-body">
   <!-- Login -->
   <div class="login-wrap hidden" id="login">
     <form class="login-card" id="login-form">
-      <h1 style="font-size:1.3rem">Staff login</h1>
+      <h1 style="font-size:1.3rem">Login staf</h1>
       <p class="muted" id="login-name" style="margin:.25rem 0 0"></p>
       <label for="password">Password</label>
       <input class="input" type="password" id="password" autocomplete="current-password" required autofocus>
       <div class="form-error hidden" id="login-error"></div>
-      <button class="btn primary block" style="margin-top:1rem">Log in</button>
+      <button class="btn primary block" style="margin-top:1rem">Masuk</button>
     </form>
   </div>
 
@@ -24,30 +24,44 @@
     <header class="topbar">
       <h1 id="title">Dashboard</h1>
       <nav class="tabs">
-        <button data-tab="orders" class="active">Orders</button>
+        <button data-tab="orders" class="active">Pesanan</button>
+        <button data-tab="cashier">Kasir</button>
         <button data-tab="menu">Menu</button>
-        <button data-tab="tables">Tables &amp; QR</button>
+        <button data-tab="tables">Meja &amp; QR</button>
       </nav>
-      <span style="font-size:.85rem"><span class="live-dot" id="live-dot"></span><span id="live-text">Connecting…</span></span>
-      <button class="btn small" id="sound-btn" title="Play a sound when a new order arrives">🔇 Sound off</button>
-      <button class="btn small" id="logout">Log out</button>
+      <span style="font-size:.85rem"><span class="live-dot" id="live-dot"></span><span id="live-text">Menghubungkan…</span></span>
+      <button class="btn small" id="sound-btn" title="Bunyi saat ada pesanan baru">🔇 Suara mati</button>
+      <button class="btn small" id="logout">Keluar</button>
     </header>
 
-    <!-- Orders -->
+    <!-- Pesanan -->
     <section class="panel" id="tab-orders">
       <div class="panel-head">
         <div class="stats">
-          <div class="stat"><b id="stat-orders">0</b><span>Orders today</span></div>
-          <div class="stat"><b id="stat-revenue">0</b><span>Sales today</span></div>
+          <div class="stat"><b id="stat-orders">0</b><span>Pesanan hari ini</span></div>
+          <div class="stat"><b id="stat-paid">0</b><span>Sudah dibayar hari ini</span></div>
+          <div class="stat"><b id="stat-unpaid">0</b><span>Belum dibayar</span></div>
         </div>
-        <button class="btn small" id="toggle-history">Show today's history</button>
+        <button class="btn small" id="toggle-history">Lihat riwayat hari ini</button>
       </div>
       <div class="board" id="board">
-        <div class="col"><h2>New <span id="count-new"></span></h2><div id="col-new"></div></div>
-        <div class="col"><h2>Preparing <span id="count-preparing"></span></h2><div id="col-preparing"></div></div>
-        <div class="col"><h2>Ready to serve <span id="count-ready"></span></h2><div id="col-ready"></div></div>
+        <div class="col"><h2>Baru <span id="count-new"></span></h2><div id="col-new"></div></div>
+        <div class="col"><h2>Disiapkan <span id="count-preparing"></span></h2><div id="col-preparing"></div></div>
+        <div class="col"><h2>Siap diantar <span id="count-ready"></span></h2><div id="col-ready"></div></div>
       </div>
       <div class="hidden" id="history"></div>
+    </section>
+
+    <!-- Kasir -->
+    <section class="panel hidden" id="tab-cashier">
+      <div class="panel-head">
+        <input class="input search" id="bill-search" type="search" placeholder="Cari meja, nama, atau kode tagihan…">
+        <button class="btn primary" id="add-takeaway">+ Pesanan bungkus</button>
+      </div>
+      <h2 style="font-size:1rem;margin:0 0 .75rem">Belum dibayar</h2>
+      <div class="bills" id="bills"></div>
+      <h2 style="font-size:1rem;margin:2rem 0 .75rem">Sudah dibayar hari ini</h2>
+      <div id="payments"></div>
     </section>
 
     <!-- Menu -->
@@ -55,24 +69,24 @@
       <div class="panel-head">
         <h2>Menu</h2>
         <div style="display:flex;gap:.5rem">
-          <button class="btn" id="add-category">+ Category</button>
-          <button class="btn primary" id="add-item">+ Menu item</button>
+          <button class="btn" id="add-category">+ Kategori</button>
+          <button class="btn primary" id="add-item">+ Item menu</button>
         </div>
       </div>
-      <p class="muted" style="margin-top:-.5rem">Switch off "Available" when something sells out. It disappears from customers' menus right away.</p>
+      <p class="muted" style="margin-top:-.5rem">Matikan "Tersedia" saat lauk habis. Item itu langsung hilang dari menu pelanggan.</p>
       <table class="list">
-        <thead><tr><th>Item</th><th>Price</th><th>Available</th><th></th></tr></thead>
+        <thead><tr><th>Item</th><th>Harga</th><th>Tersedia</th><th></th></tr></thead>
         <tbody id="menu-rows"></tbody>
       </table>
     </section>
 
-    <!-- Tables -->
+    <!-- Meja -->
     <section class="panel hidden" id="tab-tables">
       <div class="panel-head">
-        <h2>Tables &amp; QR codes</h2>
+        <h2>Meja &amp; QR code</h2>
         <div style="display:flex;gap:.5rem">
-          <a class="btn" href="/admin/qr" target="_blank">🖨 Print all QR codes</a>
-          <button class="btn primary" id="add-table">+ Table</button>
+          <a class="btn" href="/admin/qr" target="_blank">🖨 Cetak semua QR</a>
+          <button class="btn primary" id="add-table">+ Meja</button>
         </div>
       </div>
       <p class="muted" style="margin-top:-.5rem" id="qr-hint"></p>
