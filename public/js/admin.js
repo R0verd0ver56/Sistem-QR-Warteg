@@ -444,17 +444,93 @@
       return `<tr class="cat-row"><td colspan="3">${App.esc(c.name)}</td>
         <td><div class="actions">${items.length ? '' : `<button class="btn small danger" data-del-cat="${c.id}">Hapus kategori</button>`}</div></td></tr>
         ${items.map((i) => `<tr>
-          <td><b>${App.esc(i.name)}</b><div class="muted" style="font-size:.85rem">${App.esc(i.description)}</div></td>
+          <td><div class="item-cell">
+            ${i.image_url ? `<img class="thumb" src="${App.esc(i.image_url)}" alt="">` : '<div class="thumb empty">Tanpa<br>foto</div>'}
+            <div><b>${App.esc(i.name)}</b><div class="muted item-desc-admin">${App.esc(i.description)}</div></div>
+          </div></td>
           <td>${App.money(i.price)}</td>
           <td><label class="switch" style="margin:0"><input type="checkbox" data-avail="${i.id}" ${i.available ? 'checked' : ''}><span></span></label></td>
           <td><div class="actions">
+            <label class="btn small" title="Ambil foto dengan kamera">📷 Foto
+              <input type="file" accept="image/*" capture="environment" hidden data-photo="${i.id}"></label>
             <button class="btn small" data-edit="${i.id}">Ubah</button>
             <button class="btn small danger" data-del="${i.id}">Hapus</button></div></td>
         </tr>`).join('')}`;
     }).join('');
   }
 
+  // ---------------- Foto menu ----------------
+  // Foto dari kamera HP bisa 3–10 MB. Sebelum dikirim, foto dikecilkan di browser
+  // (sisi terpanjang 1000 px, JPEG) supaya upload cepat walau pakai data seluler.
+  async function compressPhoto(file, maxSide = 1000, quality = 0.8) {
+    let source;
+    try {
+      source = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    } catch {
+      source = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('File ini bukan foto yang bisa dibaca.'));
+        img.src = URL.createObjectURL(file);
+      });
+    }
+    const scale = Math.min(1, maxSide / Math.max(source.width, source.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(source.width * scale);
+    canvas.height = Math.round(source.height * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (!blob) throw new Error('Foto gagal diproses.');
+    return blob;
+  }
+
+  async function uploadPhoto(file) {
+    const blob = await compressPhoto(file);
+    const res = await fetch('/api/admin/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'image/jpeg' },
+      body: blob,
+      credentials: 'same-origin',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) location.reload();
+    if (!res.ok) throw new Error(data.error || 'Upload foto gagal.');
+    return data.url;
+  }
+
+  function itemBody(item, changes = {}) {
+    return {
+      name: item.name,
+      description: item.description,
+      price: item.price,
+      category_id: item.category_id,
+      image_url: item.image_url,
+      available: !!item.available,
+      ...changes,
+    };
+  }
+
   $('menu-rows').addEventListener('change', async (e) => {
+    // Tombol 📷 di setiap baris: langsung buka kamera, upload, lalu simpan ke item itu.
+    const photoId = e.target.dataset.photo;
+    if (photoId && e.target.files[0]) {
+      const item = menuData.items.find((i) => i.id === Number(photoId));
+      App.toast('Mengupload foto…');
+      try {
+        const url = await uploadPhoto(e.target.files[0]);
+        await call(`/api/admin/items/${item.id}`, { method: 'PUT', body: itemBody(item, { image_url: url }) });
+        App.toast(`Foto ${item.name} tersimpan`);
+        loadMenu();
+      } catch (err) {
+        App.toast(err.message, 4000);
+      }
+      e.target.value = '';
+      return;
+    }
+
     const id = e.target.dataset.avail;
     if (!id) return;
     try {
@@ -495,6 +571,9 @@
   });
 
   function itemForm(item) {
+    let imageUrl = item?.image_url || '';
+    let uploading = false;
+    const isUpload = (u) => u.startsWith('/uploads/');
     modal({
       title: item ? 'Ubah item' : 'Item menu baru',
       body: `
@@ -503,20 +582,66 @@
         <label for="f-desc">Keterangan</label>
         <textarea class="input" id="f-desc" rows="2" maxlength="300">${App.esc(item?.description || '')}</textarea>
         <label for="f-price">Harga (Rp, angka bulat)</label>
-        <input class="input" id="f-price" type="number" min="0" step="500" required value="${item?.price ?? ''}">
+        <input class="input" id="f-price" type="number" min="0" step="1" inputmode="numeric" required value="${item?.price ?? ''}">
         <label for="f-cat">Kategori</label>
         <select class="input" id="f-cat">${menuData.categories.map((c) =>
           `<option value="${c.id}" ${item?.category_id === c.id ? 'selected' : ''}>${App.esc(c.name)}</option>`).join('')}</select>
-        <label for="f-img">Link foto (opsional)</label>
-        <input class="input" id="f-img" type="url" placeholder="https://…" value="${App.esc(item?.image_url || '')}">`,
+        <label>Foto (opsional)</label>
+        <div class="photo-field">
+          <div class="photo-preview" id="f-preview"></div>
+          <div class="photo-buttons">
+            <label class="btn small primary">📷 Ambil foto
+              <input type="file" accept="image/*" capture="environment" hidden id="f-camera"></label>
+            <label class="btn small">🖼️ Pilih dari galeri
+              <input type="file" accept="image/*" hidden id="f-gallery"></label>
+            <button type="button" class="btn small danger" id="f-remove-photo">Hapus foto</button>
+          </div>
+        </div>
+        <details style="margin-top:.6rem">
+          <summary class="muted" style="cursor:pointer;font-size:.85rem">Atau pakai link foto dari internet</summary>
+          <input class="input" id="f-img" type="url" placeholder="https://…" style="margin-top:.4rem"
+            value="${App.esc(imageUrl && !isUpload(imageUrl) ? imageUrl : '')}">
+        </details>`,
       submitLabel: item ? 'Simpan' : 'Tambah item',
+      onOpen(root) {
+        const showPreview = (text) => {
+          const box = $('f-preview');
+          box.style.backgroundImage = imageUrl && !text ? `url("${imageUrl.replace(/"/g, '%22')}")` : '';
+          box.textContent = text || (imageUrl ? '' : 'Belum ada foto');
+          $('f-remove-photo').classList.toggle('hidden', !imageUrl || !!text);
+        };
+        showPreview();
+        const onFile = async (input) => {
+          const file = input.files[0];
+          if (!file) return;
+          uploading = true;
+          $('modal-submit').disabled = true;
+          showPreview('Mengupload…');
+          try {
+            imageUrl = await uploadPhoto(file);
+            $('f-img').value = '';
+          } catch (err) {
+            App.toast(err.message, 4000);
+          }
+          uploading = false;
+          $('modal-submit').disabled = false;
+          input.value = '';
+          showPreview();
+        };
+        $('f-camera').onchange = (e) => onFile(e.target);
+        $('f-gallery').onchange = (e) => onFile(e.target);
+        $('f-remove-photo').onclick = () => { imageUrl = ''; $('f-img').value = ''; showPreview(); };
+        $('f-img').oninput = (e) => { imageUrl = e.target.value.trim(); showPreview(); };
+        $('f-name').focus();
+      },
       async onSubmit() {
+        if (uploading) throw new Error('Tunggu sampai foto selesai diupload.');
         const body = {
           name: $('f-name').value,
           description: $('f-desc').value,
           price: Number($('f-price').value),
           category_id: Number($('f-cat').value),
-          image_url: $('f-img').value,
+          image_url: imageUrl,
           available: item ? !!item.available : true,
         };
         await call(item ? `/api/admin/items/${item.id}` : '/api/admin/items', { method: item ? 'PUT' : 'POST', body });

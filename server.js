@@ -2,7 +2,8 @@ const express = require('express');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const QRCode = require('qrcode');
-const { db, newToken } = require('./db');
+const fs = require('node:fs');
+const { db, newToken, newOrderCode, DATA_DIR } = require('./db');
 
 // ---------- Pengaturan (bisa diganti lewat environment variable) ----------
 const PORT = Number(process.env.PORT) || 3000;
@@ -25,6 +26,19 @@ const app = express();
 app.use(express.json({ limit: '50kb' }));
 app.use(express.static(path.join(__dirname, 'public'), { index: false, redirect: false }));
 
+// Foto menu yang diambil staf disimpan di folder data, bersama database.
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+app.use('/uploads', express.static(UPLOAD_DIR, { index: false, redirect: false, maxAge: '30d' }));
+const UPLOAD_URL = /^\/uploads\/[A-Za-z0-9_-]+\.jpg$/;
+
+// Hapus file foto kalau sudah tidak dipakai item mana pun.
+function removeUnusedPhoto(url) {
+  if (!UPLOAD_URL.test(url || '')) return;
+  if (db.prepare('SELECT 1 FROM menu_items WHERE image_url = ?').get(url)) return;
+  fs.unlink(path.join(UPLOAD_DIR, path.basename(url)), () => {});
+}
+
 // ---------- Helpers ----------
 const q = (sql) => db.prepare(sql);
 
@@ -40,15 +54,10 @@ function baseUrl(req) {
   return PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
 }
 
-function shortCode(publicId) {
-  return publicId.slice(0, 6).toUpperCase();
-}
-
 function loadOrder(where, value) {
   const order = q(`SELECT * FROM orders WHERE ${where} = ?`).get(value);
   if (!order) return null;
   order.items = q('SELECT name, price, qty, note FROM order_items WHERE order_id = ?').all(order.id);
-  order.code = shortCode(order.public_id);
   return order;
 }
 
@@ -85,9 +94,9 @@ function insertOrder({ tableId, tableName, customerName, note, lines, total, sta
   const publicId = newToken(12);
   transaction(() => {
     const { lastInsertRowid: orderId } = q(
-      `INSERT INTO orders (public_id, table_id, table_name, customer_name, note, total, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(publicId, tableId, tableName, customerName, note, total, status);
+      `INSERT INTO orders (public_id, code, table_id, table_name, customer_name, note, total, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(publicId, newOrderCode(), tableId, tableName, customerName, note, total, status);
     const addLine = q(
       'INSERT INTO order_items (order_id, menu_item_id, name, price, qty, note) VALUES (?, ?, ?, ?, ?, ?)'
     );
@@ -205,7 +214,7 @@ app.post('/api/orders', (req, res) => {
     total,
   });
   broadcastOrder(order, 'new-order');
-  res.status(201).json({ publicId: order.public_id });
+  res.status(201).json({ publicId: order.public_id, code: order.code });
 });
 
 app.get('/api/orders/:publicId', (req, res) => {
@@ -420,7 +429,9 @@ function readItem(body) {
   if (!item.name) return { error: 'Nama wajib diisi' };
   if (!Number.isInteger(item.price) || item.price < 0) return { error: 'Harga harus angka bulat' };
   if (!q('SELECT 1 FROM categories WHERE id = ?').get(item.category_id)) return { error: 'Pilih kategori' };
-  if (item.image_url && !/^https?:\/\//i.test(item.image_url)) return { error: 'Link foto harus diawali http(s)://' };
+  if (item.image_url && !/^https?:\/\//i.test(item.image_url) && !UPLOAD_URL.test(item.image_url)) {
+    return { error: 'Link foto harus diawali http(s)://' };
+  }
   return { item };
 }
 
@@ -437,11 +448,13 @@ admin.post('/items', (req, res) => {
 admin.put('/items/:id', (req, res) => {
   const { item, error } = readItem(req.body);
   if (error) return badRequest(res, error);
-  const info = q(
+  const old = q('SELECT image_url FROM menu_items WHERE id = ?').get(Number(req.params.id));
+  if (!old) return res.status(404).json({ error: 'Item tidak ditemukan' });
+  q(
     `UPDATE menu_items SET category_id=?, name=?, description=?, price=?, image_url=?, available=?
      WHERE id = ?`
   ).run(item.category_id, item.name, item.description, item.price, item.image_url, item.available, Number(req.params.id));
-  if (info.changes === 0) return res.status(404).json({ error: 'Item tidak ditemukan' });
+  if (old.image_url !== item.image_url) removeUnusedPhoto(old.image_url);
   res.json(q('SELECT * FROM menu_items WHERE id = ?').get(Number(req.params.id)));
 });
 
@@ -452,8 +465,20 @@ admin.patch('/items/:id/availability', (req, res) => {
 });
 
 admin.delete('/items/:id', (req, res) => {
+  const old = q('SELECT image_url FROM menu_items WHERE id = ?').get(Number(req.params.id));
   q('DELETE FROM menu_items WHERE id = ?').run(Number(req.params.id));
+  if (old) removeUnusedPhoto(old.image_url);
   res.json({ ok: true });
+});
+
+// Upload foto menu. Browser sudah mengecilkan foto jadi JPEG sebelum dikirim.
+admin.post('/upload', express.raw({ type: 'image/jpeg', limit: '3mb' }), (req, res) => {
+  const buf = req.body;
+  const isJpeg = Buffer.isBuffer(buf) && buf.length > 100 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (!isJpeg) return badRequest(res, 'File harus berupa foto JPEG.');
+  const name = `${newToken(12)}.jpg`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+  res.status(201).json({ url: `/uploads/${name}` });
 });
 
 admin.post('/categories', (req, res) => {
@@ -510,6 +535,7 @@ admin.get('/tables/:id/qr.svg', async (req, res) => {
 // ---------- Error ----------
 app.use('/api', (req, res) => res.status(404).json({ error: 'Tidak ditemukan' }));
 app.use((err, req, res, next) => {
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Foto terlalu besar.' });
   console.error(err);
   res.status(500).json({ error: 'Terjadi kesalahan di server' });
 });

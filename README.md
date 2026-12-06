@@ -25,6 +25,8 @@ Pelanggan duduk, scan QR code di meja, lalu pesan makanan dari HP. Tidak perlu a
 - **Kasir**: tagihan belum dibayar dikelompokkan per meja, pencarian berdasarkan meja, nama, atau kode tagihan, bayar sebagian pesanan di satu meja (untuk meja yang dipakai bersama), tunai dengan hitung kembalian atau QRIS, pesanan bungkus, dan daftar pembayaran hari ini dengan tombol cetak ulang
 - **Struk**: nomor struk per hari (misalnya `261205-007`), ukuran printer thermal 58 mm
 - **Kelola menu**: tambah, ubah, dan hapus item dan kategori, plus tombol "Tersedia" untuk menandai lauk yang habis
+- **Foto menu dari kamera HP**: staf cukup memotret lauk di etalase, tanpa perlu mencari foto di internet. Foto otomatis dikecilkan sebelum diupload, lalu langsung tampil di menu pelanggan
+- **Kode pesanan yang mudah dibaca**: 6 karakter huruf besar dan angka (misalnya `R3HD9S`), tanpa simbol dan tanpa karakter yang mirip seperti 0/O atau 1/I/L
 - **Meja & QR code**: tambah meja, cetak semua QR code dalam satu halaman, dan tombol "Kode baru" untuk mengganti QR code yang bocor
 
 Semua tampilan memakai Bahasa Indonesia. Dibuat dengan Node.js, Express, dan SQLite (sudah bawaan Node), serta HTML, CSS, dan JS biasa. Tidak ada proses build dan hanya ada 2 dependency.
@@ -60,7 +62,14 @@ Semua tampilan memakai Bahasa Indonesia. Dibuat dengan Node.js, Express, dan SQL
 *Pesanan bungkus: kasir memasukkan item yang disebutkan pelayan*
 
 ![Kelola menu](docs/screenshots/kelola-menu.png)
-*Kelola menu: matikan "Tersedia" saat lauk habis*
+*Kelola menu: matikan "Tersedia" saat lauk habis, atau tekan 📷 Foto untuk memotret lauknya*
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/kelola-menu-hp.png" width="220" alt="Kelola menu di HP"><br>Kelola menu di HP</td>
+    <td align="center"><img src="docs/screenshots/foto-menu-hp.png" width="220" alt="Ambil foto menu"><br>Ambil foto atau pilih dari galeri</td>
+  </tr>
+</table>
 
 ![Meja dan QR code](docs/screenshots/meja-qr.png)
 *Meja & QR code: siap dicetak dan ditempel di meja*
@@ -73,7 +82,7 @@ Butuh **Node.js versi 22.13 atau lebih baru** (cek dengan `node --version`).
 
 ```bash
 npm install
-npm start
+npm run dev
 ```
 
 Buka http://localhost:3000/admin dan login dengan password **`admin123`**.
@@ -109,7 +118,21 @@ Struk dibuka di browser dan dicetak lewat menu cetak biasa (tombol **Cetak struk
 
 Untuk mock-up ini, pratinjau struk di layar sudah cukup. Dukungan printer langsung (tanpa menu cetak) bisa dibuat nanti kalau warteg setuju, dengan menyesuaikan merek dan model printernya.
 
-## 4. Pengaturan
+## 4. Foto menu dari HP
+
+Pelanggan warteg memilih makanan dengan melihat, jadi foto lauk sangat membantu. Staf bisa memotret langsung dari HP:
+
+1. Login ke `/admin` dari HP (pakai alamat IP komputer, sama seperti saat scan QR).
+2. Buka tab **Menu**, lalu tekan **📷 Foto** di samping item. Kamera HP langsung terbuka.
+3. Foto lauknya. Foto langsung tersimpan dan tampil di menu pelanggan.
+
+Bisa juga lewat tombol **Ubah**: di sana ada **Ambil foto**, **Pilih dari galeri**, dan **Hapus foto**.
+
+- Foto dari kamera HP biasanya 3–10 MB. Sebelum diupload, browser mengecilkannya menjadi JPEG sekitar 100–300 KB (sisi terpanjang 1000 px), jadi tetap cepat walau pakai data seluler.
+- Foto disimpan di `data/uploads/`, bersama database. Foto lama otomatis dihapus kalau diganti atau itemnya dihapus.
+- Kamera bisa dipakai lewat alamat `http://192.168.x.x` di Wi-Fi warung, tidak perlu HTTPS.
+
+## 5. Pengaturan
 
 Atur lewat environment variable:
 
@@ -122,7 +145,7 @@ Atur lewat environment variable:
 | `CURRENCY` / `LOCALE` | `IDR` / `id-ID` | Format harga |
 | `UTC_OFFSET_HOURS` | `7` | Zona waktu untuk statistik "hari ini" dan nomor struk (7 = WIB) |
 | `PORT` | `3000` | Port server |
-| `DATA_DIR` | `./data` | Lokasi file database |
+| `DATA_DIR` | `./data` | Lokasi file database dan foto menu |
 
 Contoh:
 
@@ -136,7 +159,7 @@ ADMIN_PASSWORD=rahasia RESTAURANT_NAME="Warteg Sari Rasa" npm start
 $env:ADMIN_PASSWORD="rahasia"; $env:RESTAURANT_NAME="Warteg Sari Rasa"; npm start
 ```
 
-## 5. Cara kerjanya
+## 6. Cara kerjanya
 
 ```
 server.js            Server Express: halaman, API JSON, update langsung, pembayaran, pembuatan QR
@@ -155,6 +178,7 @@ public/
 - **Setiap meja punya kode acak** (misalnya `/t/s3eHAqTqiZsF`), bukan `/t/1`. Jadi orang tidak bisa menebak link meja lain lalu memesan atas nama meja itu. Kalau ada QR code yang difoto dan disalahgunakan, tekan **Kode baru**. Kode lama langsung tidak berlaku, lalu cetak ulang QR-nya.
 - **Harga selalu dihitung ulang di server.** Browser hanya mengirim ID item dan jumlahnya, jadi tidak ada yang bisa mengubah harga lewat browser.
 - **Satu pembayaran bisa mencakup beberapa pesanan** (misalnya pelanggan yang pesan lagi), dan pesanan di meja yang sama bisa dibayar terpisah. Pesanan yang sudah dibayar tidak bisa dibayar dua kali atau dibatalkan.
+- **Kode pesanan** (yang ditunjukkan ke kasir) dibuat acak dari 31 karakter yang jelas dibedakan: huruf A–Z tanpa I, L, O, dan angka 2–9. Link status pesanan memakai kode rahasia yang lebih panjang, jadi orang lain tidak bisa membuka pesanan hanya dengan menebak kode pendek.
 - **Nomor struk** dibuat per hari: `YYMMDD-urutan`, misalnya `261205-007` untuk pembayaran ke-7 tanggal 5 Desember 2026.
 - **Update langsung memakai Server-Sent Events (SSE).** Ini koneksi HTTP biasa yang dipakai server untuk mengirim pesan, jadi tidak perlu library WebSocket dan tidak perlu polling. Dashboard otomatis menyambung ulang kalau koneksi terputus.
 - **Pesanan menyimpan salinan** nama dan harga item. Kalau menu diubah atau dihapus nanti, pesanan lama dan struk tidak ikut berubah.
@@ -177,22 +201,22 @@ public/
 | `POST /api/admin/payments` | staf | `{ orderIds: [..], method: tunai / qris, cashGiven }` |
 | `GET /api/admin/payments` (`/:id`) | staf | Pembayaran hari ini / detail struk |
 | `GET /api/admin/stream` | staf | Event pesanan baru, perubahan status, dan pembayaran |
+| `POST /api/admin/upload` | staf | Upload foto menu (body: JPEG), hasilnya `{ url }` |
 | `/api/admin/items`, `/categories`, `/tables` | staf | Kelola menu & meja |
 
-## 6. Menaruh aplikasi online
+## 7. Menaruh aplikasi online
 
 Supaya pelanggan bisa memakai data seluler, aplikasi perlu alamat publik dengan HTTPS:
 
 - **VPS kecil** (provider apa saja) dengan Node, di belakang Caddy atau Nginx untuk HTTPS. Ini cara paling sederhana supaya file SQLite aman.
-- **Railway / Render / Fly.io** juga bisa. Pasang **persistent volume** dan arahkan `DATA_DIR` ke sana, kalau tidak data akan hilang setiap kali deploy.
+- **Railway / Render / Fly.io** juga bisa. Pasang **persistent volume** dan arahkan `DATA_DIR` ke sana, kalau tidak data dan foto menu akan hilang setiap kali deploy.
 
 Atur `PUBLIC_URL` ke domain kamu **sebelum** mencetak QR code.
 
-## 7. Rencana selanjutnya
+## 8. Rencana selanjutnya
 
 - **Antrean yang adil**: timer yang berubah warna di papan pesanan, dan posisi antrean ("Antrian ke-3") di HP pelanggan
 - **Cetak langsung ke printer thermal** tanpa menu cetak, sesuai printer yang dipakai warteg
 - **Stok porsi harian** yang otomatis jadi "habis" saat mencapai 0
-- **Upload foto menu** langsung dari HP
 - **Laporan penjualan harian** (per item dan per metode bayar)
 - **Pembayaran QRIS otomatis** lewat payment gateway seperti Midtrans atau Xendit

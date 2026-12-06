@@ -2,6 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🍛%3C/text%3E%3C/svg%3E">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pesananmu</title>
   <link rel="stylesheet" href="/css/style.css">
@@ -43,6 +44,8 @@
     $('table-pill').classList.remove('hidden');
     const lastTable = App.store.get('lastTable', null);
     const myOrders = lastTable ? App.store.get(`orders:${lastTable}`, []) : [];
+    // Kode tiap pesanan diambil dari server, supaya sama persis dengan yang dilihat kasir.
+    const codes = { [publicId]: order.code };
 
     function render() {
       const idx = STEPS.findIndex(([s]) => s === order.status);
@@ -84,12 +87,21 @@
           ${lastTable && !order.paid ? `<a class="btn primary block" href="/t/${encodeURIComponent(lastTable)}">Pesan lagi</a>` : ''}
           ${myOrders.length > 1 ? `<details class="status-card" style="margin:0"><summary style="cursor:pointer;font-weight:600">Semua pesanan saya di meja ini (${myOrders.length})</summary>
             <div style="margin-top:.5rem">${myOrders.slice().reverse().map((id) =>
-              `<div class="line-row"><a href="/order/${encodeURIComponent(id)}">Pesanan #${App.esc(id.slice(0, 6).toUpperCase())}</a>${id === publicId ? '<span class="muted">sedang dilihat</span>' : ''}</div>`).join('')}</div>
+              `<div class="line-row"><a href="/order/${encodeURIComponent(id)}">Pesanan #${App.esc(codes[id] || '…')}</a>${id === publicId ? '<span class="muted">sedang dilihat</span>' : ''}</div>`).join('')}</div>
           </details>` : ''}
         </div>`;
     }
 
     render();
+
+    if (myOrders.length > 1) {
+      await Promise.all(myOrders.filter((id) => !codes[id]).map(async (id) => {
+        try { codes[id] = (await App.api(`/api/orders/${encodeURIComponent(id)}`)).code; } catch { /* pesanan sudah dihapus */ }
+      }));
+      const open = document.querySelector('details')?.open;
+      render();
+      if (open) document.querySelector('details').open = true;
+    }
 
     // Update status langsung dari dapur dan kasir.
     const events = new EventSource(`/api/orders/${encodeURIComponent(publicId)}/stream`);

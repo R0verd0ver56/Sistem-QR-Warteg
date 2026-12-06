@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS payments (
 
 CREATE TABLE IF NOT EXISTS orders (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  public_id     TEXT NOT NULL UNIQUE,           -- what the customer sees in their status URL
+  public_id     TEXT NOT NULL UNIQUE,           -- secret part of the customer's status URL
+  code          TEXT NOT NULL DEFAULT '',       -- short code shown to people, e.g. K7PX3M
   table_id      INTEGER REFERENCES tables(id) ON DELETE SET NULL,
   table_name    TEXT NOT NULL,                  -- snapshot, survives table deletion ("Bungkus" for takeaway)
   customer_name TEXT NOT NULL DEFAULT '',
@@ -81,6 +82,9 @@ if (!orderCols.includes('customer_name')) {
 if (!orderCols.includes('payment_id')) {
   db.exec('ALTER TABLE orders ADD COLUMN payment_id INTEGER REFERENCES payments(id)');
 }
+if (!orderCols.includes('code')) {
+  db.exec(`ALTER TABLE orders ADD COLUMN code TEXT NOT NULL DEFAULT ''`);
+}
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_unpaid ON orders(payment_id);
@@ -89,6 +93,24 @@ CREATE INDEX IF NOT EXISTS idx_orders_unpaid ON orders(payment_id);
 function newToken(bytes = 9) {
   return crypto.randomBytes(bytes).toString('base64url');
 }
+
+// Kode pendek untuk pesanan: 6 karakter, hanya huruf besar dan angka yang tidak mirip satu sama lain
+// (tanpa 0/O, 1/I/L, dan tanpa simbol seperti _ atau -), supaya mudah dibaca dan diucapkan ke kasir.
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function newOrderCode() {
+  const exists = db.prepare('SELECT 1 FROM orders WHERE code = ?');
+  for (;;) {
+    let code = '';
+    for (let i = 0; i < 6; i++) code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
+    if (!exists.get(code)) return code;
+  }
+}
+
+// Beri kode baru untuk pesanan lama yang belum punya kode (dari versi sebelumnya).
+for (const { id } of db.prepare(`SELECT id FROM orders WHERE code = ''`).all()) {
+  db.prepare('UPDATE orders SET code = ? WHERE id = ?').run(newOrderCode(), id);
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_code ON orders(code)');
 
 // Seed a sample warteg menu the first time the app runs.
 function seedIfEmpty() {
@@ -152,4 +174,4 @@ function seedIfEmpty() {
 
 seedIfEmpty();
 
-module.exports = { db, newToken };
+module.exports = { db, newToken, newOrderCode, DATA_DIR };

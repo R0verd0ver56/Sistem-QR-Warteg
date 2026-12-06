@@ -243,5 +243,40 @@ table.list tr.cat-row td { background: #f6f1ea; font-weight: 700; }
 .pick .p-qty { position: absolute; top: -8px; right: -8px; background: var(--brand); color: #fff; border-radius: 999px; min-width: 24px; height: 24px; display: grid; place-items: center; font-size: .8rem; font-weight: 800; }
 .pick-cat { grid-column: 1 / -1; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 700; margin-top: .4rem; }
 .modal.wide { max-width: 720px; }
+/* ---------------- Menu photos ---------------- */
+.item-cell { display: flex; gap: .65rem; align-items: center; }
+.item-desc-admin { font-size: .85rem; }
+.thumb { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: var(--line); flex: none; }
+.thumb.empty { display: grid; place-items: center; font-size: .6rem; line-height: 1.1; color: var(--muted); text-align: center; }
+.photo-field { display: flex; gap: .75rem; align-items: flex-start; }
+.photo-preview {
+  width: 110px; height: 110px; border-radius: 12px; background: var(--line) center / cover no-repeat; flex: none;
+  display: grid; place-items: center; text-align: center; font-size: .8rem; color: var(--muted); padding: .4rem;
+}
+.photo-buttons { display: flex; flex-direction: column; gap: .4rem; flex: 1; }
+@media (max-width: 640px) {
+  .panel { padding: 1rem .75rem; }
+  .topbar { padding: .6rem .75rem; gap: .5rem; }
+  .topbar h1 { font-size: 1rem; }
+  .tabs { width: 100%; order: 3; overflow-x: auto; }
+  .tabs button { flex: none; }
+  .bills { grid-template-columns: 1fr; }
+  .search { max-width: none; flex: 1 1 100%; }
+  #history .list, #payments .list { display: block; overflow-x: auto; white-space: nowrap; }
+
+  /* Daftar menu jadi kartu supaya muat di layar HP */
+  #tab-menu .list, #tab-menu tbody { display: block; }
+  #tab-menu thead { display: none; }
+  #tab-menu tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .5rem .75rem; padding: .75rem; border-bottom: 1px solid var(--line); }
+  #tab-menu td { padding: 0; border: 0; }
+  #tab-menu tr:not(.cat-row) td:nth-child(1) { grid-column: 1 / -1; }
+  #tab-menu tr:not(.cat-row) td:nth-child(3) { justify-self: end; }
+  #tab-menu tr:not(.cat-row) td:nth-child(4) { grid-column: 1 / -1; }
+  #tab-menu tr:not(.cat-row) .actions { justify-content: flex-start; }
+  #tab-menu tr:not(.cat-row) .actions { align-items: stretch; }
+  #tab-menu tr:not(.cat-row) .actions .btn { flex: 1; line-height: 1.3; }
+  #tab-menu tr.cat-row { background: #f6f1ea; }
+  #tab-menu tr.cat-row td { background: transparent; }
+}
 .staff-body .toast { left: auto; right: 20px; bottom: 20px; transform: none; }
 .receipt-frame { width: 100%; height: 60vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
