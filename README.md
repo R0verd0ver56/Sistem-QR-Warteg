@@ -82,7 +82,7 @@ Butuh **Node.js versi 22.13 atau lebih baru** (cek dengan `node --version`).
 
 ```bash
 npm install
-npm run dev
+npm start
 ```
 
 Buka http://localhost:3000/admin dan login dengan password **`admin123`**.
